@@ -1,0 +1,16 @@
+LIBRARY tbbmalloc.dll
+EXPORTS
+	safer_scalable_aligned_realloc
+	safer_scalable_free
+	safer_scalable_msize
+	safer_scalable_realloc
+	scalable_aligned_free
+	scalable_aligned_malloc
+	scalable_aligned_realloc
+	scalable_calloc
+	scalable_free
+	scalable_malloc
+	scalable_msize
+	scalable_posix_memalign
+	scalable_realloc
+	mi_collect

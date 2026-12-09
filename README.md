@@ -1,0 +1,144 @@
+# HatinTimeFix
+
+A mod for the 64-bit PC version of A Hat in Time that makes the game start, load and run better with large Steam Workshop mod collections: faster startup and map loads, less RAM and video memory, and smoother frame pacing.
+
+It is a single `dinput8.dll` placed next to the game's executable, plus a settings file. It does not change any game or mod files.
+
+> [!IMPORTANT]
+> There are no prebuilt downloads yet. To use it you build the DLL yourself (see [Building](#building)).
+
+- [Requirements](#requirements)
+- [How to install](#how-to-install)
+- [What it does](#what-it-does)
+- [Settings](#settings)
+- [Known issues](#known-issues)
+- [FAQ](#faq)
+- [Building](#building)
+- [Credits](#credits)
+- [License](#license)
+
+## Requirements
+
+- A Hat in Time on Steam, run with the 64-bit `HatinTimeGame.exe` in `Binaries/Win64`.
+- Windows, or Linux with Proton.
+- The most benefit comes with hundreds of Workshop mods installed. With few mods most fixes have little to do.
+
+The mod finds the game code it changes by searching for it when the game starts. If a game update moves or changes that code, the affected fixes switch themselves off and say so in the log, and the rest keep working.
+
+## How to install
+
+1. Build `dinput8.dll` (see [Building](#building)), or get it from someone who did.
+2. Open the game folder: in Steam, right-click A Hat in Time, then **Manage > Browse local files**.
+3. Copy `dinput8.dll` and `HatinTimeFix.ini` into `Binaries/Win64`, next to `HatinTimeGame.exe`.
+4. **Linux/Proton only** (Windows users skip this): in the game's Steam properties, set the launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`.
+5. Start the game. A `HatinTimeFix.log` file appears next to `HatinTimeGame.exe`; its first line starting with `HatinTimeFix:` means the mod loaded.
+
+To uninstall, delete `dinput8.dll` from `Binaries/Win64`.
+
+### Optional: replacement memory allocator
+
+The build can also produce a `tbbmalloc.dll` that serves the game's memory allocations from [mimalloc](https://github.com/microsoft/mimalloc). It lowers memory use further and speeds up per-map mod setup.
+
+1. Back up the game's own `Binaries/Win64/tbbmalloc.dll`.
+2. Copy the built `tbbmalloc.dll` over it.
+
+Verifying the game files in Steam, or reinstalling the Modding Tools, puts the original back. To undo it yourself, restore your backup.
+
+## What it does
+
+All of these are on by default and can be switched off one by one in `HatinTimeFix.ini`.
+
+**Startup and loading**
+- Reads and decompresses mod packages in parallel on all CPU cores instead of one IO thread.
+- Removes repeated work the game does once per installed mod: Steam queries, mod list copies, probes for missing localization files.
+- Larger object lookup tables, so finding objects by name stays fast with many mods loaded.
+- Loading screens no longer slow down the load by drawing frames as fast as possible.
+- Skips the "Ambiguous package name" popup that holds up startup when two mods ship a package with the same name (the game keeps the first package either way).
+
+**Memory and video memory**
+- Mod textures stream their high-resolution levels in when needed instead of all staying in video memory, sized to your GPU automatically.
+- Mod music and sound data stays on disk until a sound first plays.
+- Byte-identical textures shipped by different mods share one copy in video memory.
+- Drops editor-only source images that mod textures carry but the game never uses.
+
+**In game**
+- Faster UnrealScript class lookups and array sorting, which mod menus and the Death Wish map lean on.
+- Reflection probes in mod maps spread their work over several frames, which removes the alternating long and short frames they caused.
+
+On one test setup with about 840 installed mods, texture streaming and sounds on demand together lowered peak memory during startup from 20.4 GB to 15.4 GB and mod texture video memory from about 6.5 GB to about 2.5 GB. Results depend on your mods and hardware.
+
+## Settings
+
+Everything is configured in `HatinTimeFix.ini` next to `HatinTimeGame.exe`. Each setting has a comment above it explaining what it changes; `1` turns a fix on and `0` turns it off. `[General] Enabled=0` turns the whole mod off without uninstalling it.
+
+Settings people most often change:
+
+| Setting | What it does |
+|---|---|
+| `[ModList] SkipDisabledMods` | Off by default. When on, mods switched off in the mod menu are not loaded at all. Re-enabling one then needs a restart. |
+| `[Textures] StreamPoolSizeMB` | Video memory budget for texture streaming. `0` picks half of your GPU's memory, up to 8 GB. |
+| `[Textures] StreamTextureGroups` | Which kinds of mod textures stream. |
+| `[Profile] CaptureKey` | A key that records a performance profile into the log. `0` (default) turns it off. |
+
+The `[Profile]` and `[Census]` sections are diagnostics for finding slow spots. They write detailed timings to the log and some of them slow the game down, so leave them off unless you are investigating a problem.
+
+## Known issues
+
+- **Mod textures look blurry for a moment** when they first come into view, while their sharper versions load. Turn off `[Textures] StreamModTextures` if this bothers you, at the cost of more video memory.
+- **A short hitch the first time a mod's music track plays**, while it is read from disk. Turn off `[Sounds] LoadModSoundsOnDemand` to load all mod sound at startup as before.
+- **After a game update** some fixes may switch themselves off. `HatinTimeFix.log` lists what could not be found.
+
+## FAQ
+
+**How do I know it's working?**
+Open `HatinTimeFix.log` in `Binaries/Win64`. It records each step of startup with timings, and notes any fix that turned itself off.
+
+**The game crashed. What do I send?**
+`HatinTimeFix.log` from `Binaries/Win64`; crash details are written to the end of it. Try `[General] Enabled=0` to check whether the crash happens without the mod.
+
+**Does it work with ReShade or other DLL mods?**
+Yes, as long as no other mod also installs as `dinput8.dll`.
+
+## Building
+
+The DLL is cross-compiled from Linux with mingw-w64.
+
+You need `x86_64-w64-mingw32-gcc`/`g++` (mingw-w64), CMake 3.20 or newer, and git.
+
+1. Clone with submodules:
+   ```sh
+   git clone --recursive https://github.com/RAMDRAGONS/HatinTimeFix.git
+   cd HatinTimeFix
+   ```
+   For an existing clone, run `git submodule update --init`.
+2. Configure:
+   ```sh
+   cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake -DCMAKE_BUILD_TYPE=Release
+   ```
+3. Build:
+   ```sh
+   cmake --build build
+   ```
+   This produces `build/dinput8.dll` and, from the mimalloc submodule, `build/tbbmalloc.dll`.
+4. Install into the game folder (replace the path with yours):
+   ```sh
+   cmake --install build --prefix "/path/to/steamapps/common/HatinTime/Binaries/Win64"
+   ```
+   This copies `dinput8.dll` and `HatinTimeFix.ini`. Add `--component allocator` to install the replacement `tbbmalloc.dll` instead; back up the original first.
+
+`tools/check_sigs.py` checks that the code patterns in `src/game.cpp` still match a given game executable, which helps after a game update:
+
+```sh
+python3 tools/check_sigs.py src/game.cpp "/path/to/HatinTime/Binaries/Win64/HatinTimeGame.exe"
+```
+
+Each pattern should report `1 match`.
+
+## Credits
+
+- [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu, for function hooking (BSD 2-clause license).
+- [mimalloc](https://github.com/microsoft/mimalloc) by Microsoft, for the optional allocator (MIT license).
+
+## License
+
+HatinTimeFix is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE). MinHook and mimalloc keep their own licenses, found in their folders under `third_party/`.

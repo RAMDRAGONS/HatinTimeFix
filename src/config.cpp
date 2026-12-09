@@ -1,0 +1,80 @@
+#include "config.h"
+
+#include <windows.h>
+
+namespace config
+{
+	static bool read_bool(const std::wstring& ini, const wchar_t* section, const wchar_t* key, bool fallback)
+	{
+		wchar_t value[16] {};
+		GetPrivateProfileStringW(section, key, fallback ? L"1" : L"0", value, 16, ini.c_str());
+		return _wcsicmp(value, L"true") == 0 || wcscmp(value, L"1") == 0;
+	}
+
+	static int read_int(const std::wstring& ini, const wchar_t* section, const wchar_t* key, int fallback)
+	{
+		// GetPrivateProfileInt has no negative values; base 0 also accepts 0x hex.
+		wchar_t value[32] {};
+		GetPrivateProfileStringW(section, key, L"", value, 32, ini.c_str());
+		if (value[0] == L'\0')
+		{
+			return fallback;
+		}
+		wchar_t* end = nullptr;
+		const long parsed = wcstol(value, &end, 0);
+		return end != value ? static_cast<int>(parsed) : fallback;
+	}
+
+	void load(const std::wstring& ini)
+	{
+		enabled = read_bool(ini, L"General", L"Enabled", enabled);
+		profile = read_bool(ini, L"Profile", L"Enabled", profile);
+		log_every_package = read_bool(ini, L"Profile", L"LogEveryPackage", log_every_package);
+		sample_startup = read_bool(ini, L"Profile", L"SampleStartup", sample_startup);
+		sample_map_loads = read_bool(ini, L"Profile", L"SampleMapLoads", sample_map_loads);
+		mod_preload_window_mb = read_int(ini, L"Preload", L"ModPreloadWindowMB", mod_preload_window_mb);
+		preload_on_demand = read_bool(ini, L"Preload", L"OnDemand", preload_on_demand);
+		fast_load_package_lookup = read_bool(ini, L"ModList", L"FastLoadPackageLookup", fast_load_package_lookup);
+		skip_disabled_mods = read_bool(ini, L"ModList", L"SkipDisabledMods", skip_disabled_mods);
+		prepare_script_copies = read_bool(ini, L"ModList", L"PrepareScriptCopies", prepare_script_copies);
+		cache_steam_queries = read_bool(ini, L"ModList", L"CacheSteamQueries", cache_steam_queries);
+		skip_missing_localization = read_bool(ini, L"Localization", L"SkipMissingFiles", skip_missing_localization);
+		allocator_collect = read_bool(ini, L"Allocator", L"CollectAfterLoads", allocator_collect);
+		allocator_lockless = read_bool(ini, L"Allocator", L"Lockless", allocator_lockless);
+		suppress_ambiguous_package_dialog = read_bool(ini, L"ModList", L"SuppressAmbiguousPackageDialog", suppress_ambiguous_package_dialog);
+		capture_key = read_int(ini, L"Profile", L"CaptureKey", capture_key);
+		trace_mod_use = read_bool(ini, L"Profile", L"TraceModUse", trace_mod_use);
+		cache_virtual_call_lookups = read_bool(ini, L"Engine", L"CacheVirtualCallLookups", cache_virtual_call_lookups);
+		fast_mem_crc = read_bool(ini, L"Engine", L"FastMemCrc", fast_mem_crc);
+		fast_script_sort = read_bool(ini, L"Engine", L"FastScriptSort", fast_script_sort);
+		large_object_hash = read_bool(ini, L"Engine", L"LargeObjectHash", large_object_hash);
+		stream_mod_textures = read_bool(ini, L"Textures", L"StreamModTextures", stream_mod_textures);
+		load_mod_sounds_on_demand = read_bool(ini, L"Sounds", L"LoadModSoundsOnDemand", load_mod_sounds_on_demand);
+		stream_pool_size_mb = read_int(ini, L"Textures", L"StreamPoolSizeMB", stream_pool_size_mb);
+		stream_keep_mips = read_int(ini, L"Textures", L"StreamKeepMips", stream_keep_mips);
+		{
+			wchar_t value[256] = {};
+			GetPrivateProfileStringW(L"Textures", L"StreamTextureGroups", L"0,1,2,3,4,5", value, 256, ini.c_str());
+			stream_texture_groups.clear();
+			for (const wchar_t* p = value; *p != 0;)
+			{
+				wchar_t* end = nullptr;
+				const long g = wcstol(p, &end, 10);
+				if (end == p)
+				{
+					++p;
+					continue;
+				}
+				stream_texture_groups.push_back(static_cast<int>(g));
+				p = end;
+			}
+		}
+		share_identical_textures = read_bool(ini, L"Textures", L"ShareIdenticalTextures", share_identical_textures);
+		limit_loading_screen_rate = read_bool(ini, L"Engine", L"LimitLoadingScreenRate", limit_loading_screen_rate);
+		spread_cube_captures = read_bool(ini, L"Rendering", L"SpreadCubeCaptures", spread_cube_captures);
+		strip_source_art = read_bool(ini, L"Textures", L"StripSourceArt", strip_source_art);
+		census = read_bool(ini, L"Census", L"Enabled", census);
+		track_allocations = read_bool(ini, L"Census", L"TrackAllocations", track_allocations);
+		track_allocation_sites = read_bool(ini, L"Census", L"TrackAllocationSites", track_allocation_sites);
+	}
+}

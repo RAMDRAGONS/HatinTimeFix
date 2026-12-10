@@ -1,6 +1,6 @@
 # HatinTimeFix
 
-A mod for the 64-bit PC version of A Hat in Time that makes the game start, load and run better with large Steam Workshop mod collections: faster startup and map loads, less RAM and video memory, and smoother frame pacing.
+A mod for the 64-bit PC version of A Hat in Time that makes the game start, load and run better with large Steam Workshop mod collections.
 
 It is a single `dinput8.dll` placed next to the game's executable, plus a settings file. It does not change any game or mod files.
 

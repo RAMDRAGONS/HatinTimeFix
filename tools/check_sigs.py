@@ -1,5 +1,12 @@
-"""Checks game.cpp's signatures and operand offsets against a HatinTimeGame.exe on disk."""
-import re, struct, sys
+"""Checks game.cpp's signatures, operand offsets and fixed call sites against a HatinTimeGame.exe on disk.
+
+Usage: check_sigs.py src/game.cpp path/to/HatinTimeGame.exe
+Exits non-zero when anything the mod looks up is missing.
+"""
+import re
+import struct
+import sys
+
 src = open(sys.argv[1]).read()
 exe = open(sys.argv[2], 'rb').read()
 pe = struct.unpack_from('<I', exe, 0x3C)[0]
@@ -9,26 +16,121 @@ base = struct.unpack_from('<Q', exe, pe + 24 + 24)[0]
 secs = []
 for i in range(nsec):
     o = pe + 24 + opt + i * 40
-    name = exe[o:o+8].rstrip(b'\0').decode()
+    name = exe[o:o + 8].rstrip(b'\0').decode()
     vsize, va, rawsize, rawptr = struct.unpack_from('<IIII', exe, o + 8)
     secs.append((name, va, vsize, rawptr, rawsize))
 text = next(s for s in secs if s[0] == '.text')
 tdata = exe[text[3]:text[3] + min(text[2], text[4])]
+failures = []
+lines = []
+
+
 def va2off(va):
-    for n, sva, vs, rp, rs in secs:
-        if sva <= va - base < sva + rs: return rp + (va - base - sva)
-def rd(va, n): o = va2off(va); return exe[o:o+n]
-syms = {}
-for var, name, sig in re.findall(r'sym\.(\w+) = (?:reinterpret_cast<\w+>\()?find_unique\(text, "([^"]+)",\s*"([^"]+)"', src):
-    rx = re.compile(b''.join(b'.' if t.startswith('?') else re.escape(bytes([int(t, 16)])) for t in sig.split()), re.S)
-    hits = [m.start() for m in rx.finditer(tdata)]
+    for _, sva, _, rp, rs in secs:
+        if sva <= va - base < sva + rs:
+            return rp + (va - base - sva)
+    return None
+
+
+def rd(va, n):
+    o = va2off(va)
+    return exe[o:o + n] if o is not None else b''
+
+
+def rel32(insn, disp_offset, length):
+    return insn + length + struct.unpack('<i', rd(insn + disp_offset, 4))[0]
+
+
+def literal(s):
+    """Joins adjacent C string literals."""
+    return ''.join(re.findall(r'"([^"]*)"', s))
+
+
+def pattern(sig):
+    return re.compile(b''.join(b'.' if t.startswith('?') else re.escape(bytes([int(t, 16)])) for t in sig.split()), re.S)
+
+
+def report(label, ok, detail):
+    lines.append(f'{label:40s} {detail}')
+    print(lines[-1])
+    if not ok:
+        failures.append(label)
+
+
+# Every find_unique, whether stored in sym or in a local.
+addrs = {}
+for target, name, sig in re.findall(r'(?:sym\.(\w+)|const uintptr_t (?:\w+ = sym\.)?\w+) = (?:reinterpret_cast<\w+>\()?find_unique\(text, "([^"]+)",\s*((?:"[^"]*"\s*)+)\)', src):
+    hits = [m.start() for m in pattern(literal(sig)).finditer(tdata)]
     addr = base + text[1] + hits[0] if len(hits) == 1 else None
-    syms[var] = addr
-    print(f'{name:30s} {len(hits)} match  {hex(addr) if addr else "-"}')
-for var, fn, off, opc, ln, name in re.findall(r'sym\.(\w+) = reinterpret_cast<.+?>\(\s*rip_operand\(sym\.(\w+), (0x[0-9A-F]+), \{ ([^}]+) \}, (\d+), "([^"]+)"', src):
-    f = syms[fn]; insn = f + int(off, 16); opb = bytes(int(x, 16) for x in opc.split(', '))
+    addrs[name] = addr
+    report(name, addr is not None, f'{len(hits)} match  {hex(addr) if addr else "-"}')
+
+# Locals and sym fields that rip_operand calls use as their base.
+bases = {}
+for line in src.splitlines():
+    m = re.search(r'(?:const uintptr_t (\w+)|sym\.(\w+)) = (?:sym\.\w+ = )?(?:reinterpret_cast<\w+>\()?find_unique\(text, "([^"]+)"', line)
+    if m:
+        bases[m.group(1) or m.group(2)] = addrs.get(m.group(3))
+    m = re.search(r'const uintptr_t (\w+) = sym\.(\w+) = find_unique\(text, "([^"]+)"', line)
+    if m:
+        bases[m.group(1)] = bases[m.group(2)] = addrs.get(m.group(3))
+bases['app_free'] = bases.get('app_free')
+
+for fn, off, opc, ln, name in re.findall(
+        r'rip_operand\((?:reinterpret_cast<uintptr_t>\()?(?:sym\.)?(\w+)\)?, (0x[0-9A-Fa-f]+), \{ ([^}]+) \}, (\d+), "([^"]+)"\)', src):
+    f = bases.get(fn)
+    if f is None:
+        report(name, False, f'base {fn} unknown')
+        continue
+    insn = f + int(off, 16)
+    opb = bytes(int(x, 16) for x in opc.split(', '))
     ok = rd(insn, len(opb)) == opb
-    disp = struct.unpack('<i', rd(insn + len(opb), 4))[0]
-    print(f'{name:30s} opcode {"ok" if ok else "MISMATCH"} -> {hex(insn + int(ln) + disp)}')
-lp = syms['load_package'] + 0x302
-print('LoadPackage mod list call', rd(lp, 1) == b'\xe8' and hex(lp + 5 + struct.unpack('<i', rd(lp + 1, 4))[0]) == hex(syms['get_mod_list']))
+    target = rel32(insn, len(opb), int(ln))
+    report(name, ok, f'opcode {"ok" if ok else "MISMATCH"} -> {hex(target)}')
+    if ok and re.search(r'= (?:reinterpret_cast<\w+>\()?rip_operand\(\w+, ' + off + r'.*"' + re.escape(name), src):
+        m = re.search(r'const uintptr_t (\w+) = rip_operand\(.*"' + re.escape(name) + '"', src)
+        if m:
+            bases[m.group(1)] = target
+
+# Operands read from a function that another operand located.
+for inner, off, opc, ln, name in re.findall(
+        r'rip_operand\(\s*rip_operand\(.*?"([^"]+)"\), (0x[0-9A-Fa-f]+), \{ ([^}]+) \}, (\d+), "([^"]+)"\)', src):
+    m = re.search(r'^' + re.escape(inner) + r'\s+opcode ok -> (0x[0-9a-f]+)$', '\n'.join(lines), re.M)
+    if m is None:
+        report(name, False, f'base {inner} unresolved')
+        continue
+    insn = int(m.group(1), 16) + int(off, 16)
+    opb = bytes(int(x, 16) for x in opc.split(', '))
+    ok = rd(insn, len(opb)) == opb
+    report(name, ok, f'opcode {"ok" if ok else "MISMATCH"} -> {hex(rel32(insn, len(opb), int(ln)))}')
+
+# The two TShaderMap AddShader instantiations, matched together.
+m = re.search(r'sigscan::parse\(((?:"[^"]*"\s*)+),\s*pattern\);\s*const std::vector<size_t> hits', src)
+if m:
+    hits = [h.start() for h in pattern(literal(m.group(1))).finditer(tdata)]
+    ok = len(hits) == 2 and hits[1] - hits[0] == 0x90
+    report('TShaderMap add pair', ok, ' '.join(hex(base + text[1] + h) for h in hits) or '0 matches')
+
+# Fixed call sites: the instruction must be there and, for calls, reach the expected function.
+modinfo = bases.get('get_mod_info_from_file')
+if modinfo:
+    ok = rd(modinfo + 0x1B4A, 2) == b'\xff\x90' and rd(modinfo + 0x1B92, 3) == b'\x41\xff\x92'
+    state = struct.unpack('<i', rd(modinfo + 0x1B4C, 4))[0]
+    install = struct.unpack('<i', rd(modinfo + 0x1B95, 4))[0]
+    ok = ok and install == state + 8
+    report('ISteamUGC::GetItemState slot', ok and state // 8 in (72, 76), f'{state // 8}' + ('' if state // 8 in (72, 76) else ' (unknown to steamcache.cpp)'))
+merge = bases.get('merge_material_map')
+if merge:
+    report('vertex factory map copy call', rd(merge + 0xF1, 1) == b'\xe8', hex(rel32(merge + 0xF1, 1, 5)))
+for fn, off, callee in (('load_package', 0x302, 'get_mod_list'), ('mod_info_for_object', 0x14F, 'get_mod_list')):
+    f, c = bases.get(fn), bases.get(callee)
+    ok = f is not None and rd(f + off, 1) == b'\xe8' and rel32(f + off, 1, 5) == c
+    report(f'{fn} +0x{off:X} calls {callee}', ok, 'ok' if ok else 'MISMATCH')
+shader_cache = bases.get('load_shader_cache')
+if shader_cache:
+    for off in (0x632, 0x692):
+        ok = rd(shader_cache + off - 5, 1) == b'\xe8'
+        report(f'FShaderCache load return +0x{off:X}', ok, hex(rel32(shader_cache + off - 5, 1, 5)) if ok else 'no call before it')
+
+print(f'\n{len(failures)} problem(s)' + (': ' + ', '.join(failures) if failures else ''))
+sys.exit(1 if failures else 0)

@@ -132,10 +132,28 @@ namespace game
 		sym.find_material_map = find_unique(text, "FMaterialShaderMap::FindId", "48 83 EC 28 48 63 C2 4C 8B C1 48 8D 14 C0 48 8D");
 		sym.serialize_material_map = find_unique(text, "FMaterialShaderMap::Serialize", "40 55 48 83 EC 20 48 89 5C 24 38 48 8B E9 48 8B");
 		sym.merge_material_map = find_unique(text, "FMaterialShaderMap::Merge", "40 56 57 48 83 EC 28 48 89 5C 24 40 33 F6 4C 89");
-		sym.merge_add_shader = find_unique(text, "TShaderMap add (material)",
-			"40 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 60 48 89 74 24 68 49 8B F8 48 8B DA 48 8B F1 4C 89 44 24 58 4D 85 C0 74 09 49 8B C8 E8 AC 97 B9 FF 90 48 89 5C");
-		sym.merge_add_mesh_shader = find_unique(text, "TShaderMap add (vertex factory)",
-			"40 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 60 48 89 74 24 68 49 8B F8 48 8B DA 48 8B F1 4C 89 44 24 58 4D 85 C0 74 09 49 8B C8 E8 1C 97 B9 FF 90 48 89 5C");
+		{
+			// TShaderMap<FMeshMaterialShaderType>::AddShader and the FMaterialShaderType one are
+			// identical apart from their call targets and are laid out back to back, material first.
+			sigscan::Pattern pattern;
+			sigscan::parse("40 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 60 48 89 74 24 68 49 8B F8 48 8B DA 48 8B F1 4C 89 44 24 58 "
+						   "4D 85 C0 74 09 49 8B C8 E8 ? ? ? ? 90 48 89 5C 24 28 48 8D 44 24 58 48 89 44 24 30 45 33 C9 4C 8D 44 24 28 48 8D 54 24 50 "
+						   "48 8B CE E8 ? ? ? ? 90 48 8B 4C 24 58 48 85 C9 74 06 E8 ? ? ? ? 90 33 DB 39 5E 48 7E 0F 48 8B CF E8 ? ? ? ? FF C3 3B 5E 48 "
+						   "7C F1 48 8B 5C 24 60 48 8B 74 24 68 48 83 C4 40 5F C3",
+				pattern);
+			const std::vector<size_t> hits = sigscan::find_all(text.data, text.size, pattern);
+			if (hits.size() == 2 && hits[1] - hits[0] == 0x90)
+			{
+				sym.merge_add_shader = reinterpret_cast<uintptr_t>(text.data) + hits[0];
+				sym.merge_add_mesh_shader = reinterpret_cast<uintptr_t>(text.data) + hits[1];
+				logx::write("  %-28s %p", "TShaderMap add (material)", reinterpret_cast<void*>(sym.merge_add_shader));
+				logx::write("  %-28s %p", "TShaderMap add (vertex factory)", reinterpret_cast<void*>(sym.merge_add_mesh_shader));
+			}
+			else
+			{
+				logx::write("signature TShaderMap add: %zu matches, need an adjacent pair", hits.size());
+			}
+		}
 		if (sym.merge_material_map != 0 && *reinterpret_cast<const uint8_t*>(sym.merge_material_map + 0xF1) == 0xE8)
 		{
 			sym.merge_add_mesh_map = sigscan::rip_target(sym.merge_material_map + 0xF1, 1, 5);

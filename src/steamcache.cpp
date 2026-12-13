@@ -15,14 +15,23 @@ namespace steamcache
 {
 	namespace
 	{
-		// ISteamUGC vtable slots, as called by GetGameModInfoFromFile.
-		constexpr size_t slot_num_subscribed = 70;
-		constexpr size_t slot_subscribed = 71;
-		constexpr size_t slot_item_state = 72;
-		constexpr size_t slot_install_info = 73;
+		// ISteamUGC interface versions the cache knows, by GetItemState's slot. The four calls
+		// are consecutive: GetNumSubscribedItems, GetSubscribedItems, GetItemState,
+		// GetItemInstallInfo. Version 021 adds a trailing bIncludeLocallyDisabled to the first two.
+		struct Layout
+		{
+			size_t item_state_slot;
+			bool include_disabled_flag;
+		};
+		constexpr Layout layouts[] = {
+			{ 72, false }, // STEAMUGC_INTERFACE_VERSION018
+			{ 76, true },  // STEAMUGC_INTERFACE_VERSION021
+		};
 
-		using NumSubscribedFn = uint32_t (*)(void* self);
-		using SubscribedFn = uint32_t (*)(void* self, uint64_t* ids, uint32_t max);
+		// A caller without the flag leaves garbage in its register, and extra arguments are
+		// ignored by a callee that has no such parameter, so both versions share these types.
+		using NumSubscribedFn = uint32_t (*)(void* self, bool include_disabled);
+		using SubscribedFn = uint32_t (*)(void* self, uint64_t* ids, uint32_t max, bool include_disabled);
 		using ItemStateFn = uint32_t (*)(void* self, uint64_t id);
 		using InstallInfoFn = bool (*)(void* self, uint64_t id, uint64_t* size_on_disk, char* folder, uint32_t folder_size, uint32_t* timestamp);
 
@@ -31,6 +40,7 @@ namespace steamcache
 		ItemStateFn original_item_state = nullptr;
 		InstallInfoFn original_install_info = nullptr;
 		void** patched_vtable = nullptr;
+		bool has_include_disabled = false;
 
 		struct InstallInfo
 		{
@@ -61,18 +71,24 @@ namespace steamcache
 			{
 				return;
 			}
-			const uint32_t count = original_num_subscribed(self);
+			const uint32_t count = original_num_subscribed(self, false);
 			subscribed.resize(count);
-			subscribed.resize(count != 0 ? original_subscribed(self, subscribed.data(), count) : 0);
+			subscribed.resize(count != 0 ? original_subscribed(self, subscribed.data(), count, false) : 0);
 			have_subscribed = true;
 			asked += 2;
 		}
 
-		uint32_t num_subscribed(void* self)
+		// The cache holds the default list; asking for locally disabled items goes to Steam.
+		bool wants_disabled(bool include_disabled)
 		{
-			if (!caching())
+			return has_include_disabled && include_disabled;
+		}
+
+		uint32_t num_subscribed(void* self, bool include_disabled)
+		{
+			if (!caching() || wants_disabled(include_disabled))
 			{
-				return original_num_subscribed(self);
+				return original_num_subscribed(self, include_disabled);
 			}
 			std::lock_guard lock(mutex);
 			load_subscribed(self);
@@ -80,11 +96,11 @@ namespace steamcache
 			return static_cast<uint32_t>(subscribed.size());
 		}
 
-		uint32_t get_subscribed(void* self, uint64_t* ids, uint32_t max)
+		uint32_t get_subscribed(void* self, uint64_t* ids, uint32_t max, bool include_disabled)
 		{
-			if (!caching())
+			if (!caching() || wants_disabled(include_disabled))
 			{
-				return original_subscribed(self, ids, max);
+				return original_subscribed(self, ids, max, include_disabled);
 			}
 			std::lock_guard lock(mutex);
 			load_subscribed(self);
@@ -178,12 +194,33 @@ namespace steamcache
 		{
 			return;
 		}
+		const Layout* layout = nullptr;
+		for (const Layout& candidate : layouts)
+		{
+			if (candidate.item_state_slot == game::sym.ugc_item_state_slot)
+			{
+				layout = &candidate;
+			}
+		}
+		if (layout == nullptr)
+		{
+			// Unknown interface version: the neighbouring slots may have other signatures.
+			static bool reported = false;
+			if (!reported)
+			{
+				reported = true;
+				logx::write("steam cache: off, ISteamUGC::GetItemState at unknown slot %zu", game::sym.ugc_item_state_slot);
+			}
+			return;
+		}
+		has_include_disabled = layout->include_disabled_flag;
+		const size_t slot = layout->item_state_slot;
 		// Every ISteamUGC instance shares this vtable, so patching it covers both pointers.
 		void** vtable = *static_cast<void***>(ugc);
-		patch(vtable, slot_num_subscribed, reinterpret_cast<void*>(&num_subscribed), reinterpret_cast<void**>(&original_num_subscribed));
-		patch(vtable, slot_subscribed, reinterpret_cast<void*>(&get_subscribed), reinterpret_cast<void**>(&original_subscribed));
-		patch(vtable, slot_item_state, reinterpret_cast<void*>(&item_state), reinterpret_cast<void**>(&original_item_state));
-		patch(vtable, slot_install_info, reinterpret_cast<void*>(&install_info), reinterpret_cast<void**>(&original_install_info));
+		patch(vtable, slot - 2, reinterpret_cast<void*>(&num_subscribed), reinterpret_cast<void**>(&original_num_subscribed));
+		patch(vtable, slot - 1, reinterpret_cast<void*>(&get_subscribed), reinterpret_cast<void**>(&original_subscribed));
+		patch(vtable, slot, reinterpret_cast<void*>(&item_state), reinterpret_cast<void**>(&original_item_state));
+		patch(vtable, slot + 1, reinterpret_cast<void*>(&install_info), reinterpret_cast<void**>(&original_install_info));
 		if (original_num_subscribed != nullptr && original_subscribed != nullptr && original_item_state != nullptr && original_install_info != nullptr)
 		{
 			patched_vtable = vtable;

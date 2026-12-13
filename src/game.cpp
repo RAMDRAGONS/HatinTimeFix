@@ -212,6 +212,22 @@ namespace game
 		sym.steam_ugc = reinterpret_cast<void**>(rip_operand(sym.get_mod_info_from_file, 0x1A6D, { 0x4C, 0x8B, 0x3D }, 7, "ISteamUGC cache"));
 		// Before the online subsystem exists the function asks SteamUGC() directly.
 		sym.steam_ugc_accessor = reinterpret_cast<void**>(rip_operand(sym.get_mod_info_from_file, 0x1AAC, { 0x48, 0x8D, 0x0D }, 7, "SteamUGC accessor"));
+		// The slots move between Steamworks interface versions, so they are taken from the
+		// game's own calls: GetItemState through rax, then GetItemInstallInfo through r10.
+		if (sym.get_mod_info_from_file != 0 && sigscan::bytes_at(sym.get_mod_info_from_file + 0x1B4A, { 0xFF, 0x90 })
+			&& sigscan::bytes_at(sym.get_mod_info_from_file + 0x1B92, { 0x41, 0xFF, 0x92 }))
+		{
+			const int32_t item_state = *reinterpret_cast<const int32_t*>(sym.get_mod_info_from_file + 0x1B4C);
+			const int32_t install_info = *reinterpret_cast<const int32_t*>(sym.get_mod_info_from_file + 0x1B95);
+			if (item_state > 0 && item_state % 8 == 0 && install_info == item_state + 8)
+			{
+				sym.ugc_item_state_slot = static_cast<size_t>(item_state) / 8;
+			}
+		}
+		if (sym.ugc_item_state_slot == 0)
+		{
+			logx::write("ISteamUGC calls not found in GetGameModInfoFromFile");
+		}
 		// mov rdx, cs:GObjObjects.Data
 		sym.objects = reinterpret_cast<ue3::TArray<void*>*>(
 			rip_operand(sym.load_startup_packages, 0x27F, { 0x48, 0x8B, 0x15 }, 7, "GObjObjects"));

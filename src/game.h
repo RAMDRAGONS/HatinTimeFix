@@ -187,6 +187,7 @@ namespace game
 		void** malloc_tbb_vtable = nullptr;           // FMallocTBB, 0x140EE9C00
 		void** steam_ugc = nullptr;                   // ISteamUGC* the game caches, 0x1412A54C8
 		void** steam_ugc_accessor = nullptr;          // SteamUGC()'s {init, counter, ISteamUGC*}, 0x14112CEA8
+		size_t ugc_item_state_slot = 0;               // ISteamUGC::GetItemState's vtable slot in the interface version the game asks for
 		ue3::TArray<void*>* objects = nullptr;        // UObject::GObjObjects, 0x14126DDA0
 		int32_t* mod_list_state = nullptr;            // 0 none, 1 info, 2 classes loaded; 0x1412AB574
 		int32_t* mod_list_forced = nullptr;           // forces the cached copy path; 0x141284C1C

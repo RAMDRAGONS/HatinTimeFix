@@ -132,5 +132,38 @@ if shader_cache:
         ok = rd(shader_cache + off - 5, 1) == b'\xe8'
         report(f'FShaderCache load return +0x{off:X}', ok, hex(rel32(shader_cache + off - 5, 1, 5)) if ok else 'no call before it')
 
+# objhash.cpp: the object hash tables and every instruction that addresses or masks into them.
+anchor = [m.start() for m in re.finditer(re.escape(b'\x25\xff\x7f\x00\x00\x48\x8d\x1d'), tdata)]
+if len(anchor) == 1:
+    tva = text[1]
+    name_rva = tva + anchor[0] + 12 + struct.unpack_from('<i', tdata, anchor[0] + 8)[0]
+    rvas = (name_rva, name_rva + 0x8000 * 8)
+    sites = []
+    for outer, t in enumerate(rvas):
+        for m in re.finditer(re.escape(struct.pack('<I', t)), tdata):
+            q = m.start()
+            if 0x48 <= tdata[q - 4] <= 0x4F and tdata[q - 3] in (0x8B, 0x89, 0x8D) and tdata[q - 2] >> 6 == 2 and tdata[q - 2] & 7 == 4:
+                sites.append((tva + q - 4, 'image_disp', outer))
+            elif 0x48 <= tdata[q - 3] <= 0x4F and tdata[q - 2] in (0x8B, 0x89, 0x8D) and tdata[q - 1] >> 6 == 2 and tdata[q - 1] & 7 != 4:
+                sites.append((tva + q - 3, 'image_disp', outer))
+        for m in re.finditer(rb'[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]', tdata):
+            q = m.start()
+            if tva + q + 7 + struct.unpack_from('<i', tdata, q + 3)[0] == t:
+                sites.append((tva + q, 'rip_disp', outer))
+                if tdata[q + 7:q + 13] == b'\x41\xb8\x00\x00\x04\x00':
+                    sites.append((tva + q + 7, 'size', outer))
+    resets = {a - 7 for a, k, _ in sites if k == 'size'}
+    accesses = [x for x in sites if x[1] == 'image_disp' or (x[1] == 'rip_disp' and x[0] not in resets)]
+    masks = {}
+    for a, _, _ in accesses:
+        for m in re.finditer(rb'(?:\x41\x81[\xe0-\xe7]|\x81[\xe0-\xe7]|\x25)\xff\x7f\x00\x00', tdata[a - tva - 0x20:a - tva + 0x20]):
+            q = a - 0x20 + m.start()
+            masks.setdefault(q, (q, 'mask', min(accesses, key=lambda x: abs(x[0] - q))[2]))
+    sites += masks.values()
+    kinds = sorted({(k, o): sum(1 for _, k2, o2 in sites if (k2, o2) == (k, o)) for _, k, o in sites}.items())
+    report('object hash sites', len(sites) == 40, f'{len(sites)} at GObjHash {hex(base + name_rva)} ' + ' '.join(f'{k}{"/outer" if o else ""}={n}' for (k, o), n in kinds))
+else:
+    report('object hash sites', False, f'{len(anchor)} table anchors')
+
 print(f'\n{len(failures)} problem(s)' + (': ' + ', '.join(failures) if failures else ''))
 sys.exit(1 if failures else 0)

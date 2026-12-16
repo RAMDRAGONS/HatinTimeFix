@@ -5,7 +5,9 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -15,8 +17,9 @@ namespace objhash
 	{
 		constexpr uint32_t old_bins = 0x8000;
 		constexpr uint32_t new_bins = 1u << 20;
-		constexpr uint32_t name_table_rva = 0x116DC60;  // GObjHash
-		constexpr uint32_t outer_table_rva = 0x11ADC60; // GObjHashOuter
+		constexpr uint32_t table_stride = old_bins * sizeof(void*); // GObjHashOuter follows GObjHash
+		constexpr size_t expected_sites = 40;
+		constexpr intptr_t mask_reach = 0x20;
 
 		enum class Kind
 		{
@@ -28,62 +31,164 @@ namespace objhash
 
 		struct Site
 		{
-			uint32_t rva;
-			std::vector<uint8_t> bytes;
+			uintptr_t address;
+			uint8_t length;
 			uint8_t operand; // offset of the imm32 or disp32
 			Kind kind;
 			bool outer;      // which table
 		};
 
-		// Every instruction of HatinTimeGame.exe that addresses the tables or masks an index
-		// into them: HashObject, UnhashObject, Rename, the object constructor, LoadPackage's
-		// duplicate check, both StaticFindObjectFast variants, and the reset in StaticExit.
-		const std::vector<Site> sites = {
-			{ 0x11A6F1, { 0x81, 0xE1, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, false },
-			{ 0x11A6FF, { 0x49, 0x8B, 0x84, 0xC8, 0x60, 0xDC, 0x16, 0x01 }, 4, Kind::image_disp, false },
-			{ 0x11A70B, { 0x49, 0x89, 0xBC, 0xC8, 0x60, 0xDC, 0x16, 0x01 }, 4, Kind::image_disp, false },
-			{ 0x11A729, { 0x81, 0xE2, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, true },
-			{ 0x11A72F, { 0x49, 0x8B, 0x84, 0xD0, 0x60, 0xDC, 0x1A, 0x01 }, 4, Kind::image_disp, true },
-			{ 0x11A73B, { 0x49, 0x89, 0xBC, 0xD0, 0x60, 0xDC, 0x1A, 0x01 }, 4, Kind::image_disp, true },
-			{ 0x1236A9, { 0x81, 0xE6, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, true },
-			{ 0x1236AF, { 0x49, 0x8B, 0xB4, 0xF4, 0x60, 0xDC, 0x1A, 0x01 }, 4, Kind::image_disp, true },
-			{ 0x12370C, { 0x81, 0xE6, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, false },
-			{ 0x123712, { 0x49, 0x8B, 0xB4, 0xF4, 0x60, 0xDC, 0x16, 0x01 }, 4, Kind::image_disp, false },
-			{ 0x12533E, { 0x81, 0xE1, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, false },
-			{ 0x12534B, { 0x49, 0x8B, 0x84, 0xC8, 0x60, 0xDC, 0x16, 0x01 }, 4, Kind::image_disp, false },
-			{ 0x125357, { 0x49, 0x89, 0xBC, 0xC8, 0x60, 0xDC, 0x16, 0x01 }, 4, Kind::image_disp, false },
-			{ 0x125375, { 0x81, 0xE2, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, true },
-			{ 0x12537B, { 0x49, 0x8B, 0x84, 0xD0, 0x60, 0xDC, 0x1A, 0x01 }, 4, Kind::image_disp, true },
-			{ 0x125387, { 0x49, 0x89, 0xBC, 0xD0, 0x60, 0xDC, 0x1A, 0x01 }, 4, Kind::image_disp, true },
-			{ 0x127AA8, { 0x81, 0xE1, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, false },
-			{ 0x127AB5, { 0x49, 0x8B, 0x84, 0xC8, 0x60, 0xDC, 0x16, 0x01 }, 4, Kind::image_disp, false },
-			{ 0x127AC1, { 0x49, 0x89, 0xB4, 0xC8, 0x60, 0xDC, 0x16, 0x01 }, 4, Kind::image_disp, false },
-			{ 0x127ADF, { 0x81, 0xE2, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, true },
-			{ 0x127AE5, { 0x49, 0x8B, 0x84, 0xD0, 0x60, 0xDC, 0x1A, 0x01 }, 4, Kind::image_disp, true },
-			{ 0x127AF1, { 0x49, 0x89, 0xB4, 0xD0, 0x60, 0xDC, 0x1A, 0x01 }, 4, Kind::image_disp, true },
-			{ 0x129BB7, { 0x81, 0xE1, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, true },
-			{ 0x129BBD, { 0x48, 0x8B, 0xB4, 0xCE, 0x60, 0xDC, 0x1A, 0x01 }, 4, Kind::image_disp, true },
-			{ 0x129C19, { 0x25, 0xFF, 0x7F, 0x00, 0x00 }, 1, Kind::mask, false },
-			{ 0x129C1E, { 0x48, 0x8B, 0xB4, 0xC6, 0x60, 0xDC, 0x16, 0x01 }, 4, Kind::image_disp, false },
-			{ 0x12DBC6, { 0x25, 0xFF, 0x7F, 0x00, 0x00 }, 1, Kind::mask, false },
-			{ 0x12DBCB, { 0x48, 0x8D, 0x1D, 0x8E, 0x00, 0x04, 0x01 }, 3, Kind::rip_disp, false },
-			{ 0x12DD64, { 0x41, 0x81, 0xE2, 0xFF, 0x7F, 0x00, 0x00 }, 3, Kind::mask, true },
-			{ 0x12DD6B, { 0x4A, 0x8B, 0x9C, 0xD3, 0x60, 0xDC, 0x1A, 0x01 }, 4, Kind::image_disp, true },
-			{ 0x12DE22, { 0x25, 0xFF, 0x7F, 0x00, 0x00 }, 1, Kind::mask, false },
-			{ 0x12DE27, { 0x48, 0x8B, 0x9C, 0xC3, 0x60, 0xDC, 0x16, 0x01 }, 4, Kind::image_disp, false },
-			{ 0x134205, { 0x48, 0x8D, 0x0D, 0x54, 0x9A, 0x03, 0x01 }, 3, Kind::rip_disp, false },
-			{ 0x13420C, { 0x41, 0xB8, 0x00, 0x00, 0x04, 0x00 }, 2, Kind::size, false },
-			{ 0x134219, { 0x48, 0x8D, 0x0D, 0x40, 0x9A, 0x07, 0x01 }, 3, Kind::rip_disp, true },
-			{ 0x134220, { 0x41, 0xB8, 0x00, 0x00, 0x04, 0x00 }, 2, Kind::size, true },
-			{ 0x13514F, { 0x4D, 0x8D, 0x82, 0x60, 0xDC, 0x16, 0x01 }, 3, Kind::image_disp, false },
-			{ 0x13515D, { 0x81, 0xE2, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, false },
-			{ 0x135190, { 0x49, 0x8D, 0x82, 0x60, 0xDC, 0x1A, 0x01 }, 3, Kind::image_disp, true },
-			{ 0x1351AA, { 0x81, 0xE2, 0xFF, 0x7F, 0x00, 0x00 }, 2, Kind::mask, true },
-		};
+		uint32_t read32(const uint8_t* p)
+		{
+			uint32_t v;
+			std::memcpy(&v, p, sizeof(v));
+			return v;
+		}
+
+		bool is_rex_w(uint8_t b)
+		{
+			return b >= 0x48 && b <= 0x4F;
+		}
+
+		bool is_mov_or_lea(uint8_t b)
+		{
+			return b == 0x8B || b == 0x89 || b == 0x8D;
+		}
+
+		// `and reg, 7FFFh` in its three encodings; returns the instruction length or 0.
+		size_t mask_at(const uint8_t* p, const uint8_t* end)
+		{
+			static const uint8_t imm[] = { 0xFF, 0x7F, 0x00, 0x00 };
+			auto imm_at = [&](const uint8_t* q) { return q + 4 <= end && std::memcmp(q, imm, 4) == 0; };
+			if (p[0] == 0x25 && imm_at(p + 1))
+			{
+				return 5;
+			}
+			if (p[0] == 0x81 && p + 1 < end && (p[1] & 0xF8) == 0xE0 && imm_at(p + 2))
+			{
+				return 6;
+			}
+			if (p[0] == 0x41 && p + 2 < end && p[1] == 0x81 && (p[2] & 0xF8) == 0xE0 && imm_at(p + 3))
+			{
+				return 7;
+			}
+			return 0;
+		}
+
+		// Every instruction that addresses the tables or masks an index into them: HashObject,
+		// UnhashObject, Rename, the object constructor, LoadPackage's duplicate check, both
+		// StaticFindObjectFast variants, and the reset in StaticExit. Table operands are found by
+		// value; the bucket masks sit within a few instructions of the table access they feed.
+		bool find_sites(uintptr_t base, uintptr_t& name_table, std::vector<Site>& sites)
+		{
+			const uint8_t* text = nullptr;
+			size_t size = 0;
+			if (!sigscan::main_text(text, size))
+			{
+				logx::write("object hash: no .text section");
+				return false;
+			}
+			const uint8_t* const end = text + size;
+
+			sigscan::Pattern anchor;
+			sigscan::parse("25 FF 7F 00 00 48 8D 1D", anchor); // StaticFindObjectFastInternal: and eax, 7FFFh; lea rbx, GObjHash
+			const std::vector<size_t> hits = sigscan::find_all(text, size, anchor);
+			if (hits.size() != 1)
+			{
+				logx::write("object hash: %zu table anchors, need exactly 1", hits.size());
+				return false;
+			}
+			name_table = sigscan::rip_target(reinterpret_cast<uintptr_t>(text) + hits[0] + 5, 3, 7);
+			const uint32_t rvas[2] = { static_cast<uint32_t>(name_table - base), static_cast<uint32_t>(name_table - base + table_stride) };
+
+			for (const uint8_t* p = text + 4; p + 6 <= end; ++p)
+			{
+				const uint32_t disp = read32(p);
+				for (int outer = 0; outer < 2; ++outer)
+				{
+					if (disp != rvas[outer])
+					{
+						continue;
+					}
+					// [base + index*scale + disp32]: REX, opcode, ModRM (mod 10, rm 100), SIB.
+					if (is_rex_w(p[-4]) && is_mov_or_lea(p[-3]) && (p[-2] >> 6) == 2 && (p[-2] & 7) == 4)
+					{
+						sites.push_back({ reinterpret_cast<uintptr_t>(p - 4), 8, 4, Kind::image_disp, outer != 0 });
+					}
+					else if (is_rex_w(p[-3]) && is_mov_or_lea(p[-2]) && (p[-1] >> 6) == 2 && (p[-1] & 7) != 4)
+					{
+						sites.push_back({ reinterpret_cast<uintptr_t>(p - 3), 7, 3, Kind::image_disp, outer != 0 });
+					}
+				}
+				// lea reg, [rip + disp32]
+				if ((p[-3] == 0x48 || p[-3] == 0x4C) && p[-2] == 0x8D && (p[-1] & 0xC7) == 0x05)
+				{
+					const uintptr_t insn = reinterpret_cast<uintptr_t>(p - 3);
+					const uintptr_t target = sigscan::rip_target(insn, 3, 7);
+					for (int outer = 0; outer < 2; ++outer)
+					{
+						if (target != base + rvas[outer])
+						{
+							continue;
+						}
+						sites.push_back({ insn, 7, 3, Kind::rip_disp, outer != 0 });
+						static const uint8_t memset_size[] = { 0x41, 0xB8, 0x00, 0x00, 0x04, 0x00 };
+						if (p + 4 + sizeof(memset_size) <= end && std::memcmp(p + 4, memset_size, sizeof(memset_size)) == 0)
+						{
+							sites.push_back({ insn + 7, 6, 2, Kind::size, outer != 0 });
+						}
+					}
+				}
+			}
+
+			std::vector<Site> accesses;
+			for (const Site& site : sites)
+			{
+				const bool reset = site.kind == Kind::rip_disp
+					&& std::any_of(sites.begin(), sites.end(), [&](const Site& s) { return s.kind == Kind::size && s.address == site.address + site.length; });
+				if (site.kind != Kind::size && !reset)
+				{
+					accesses.push_back(site);
+				}
+			}
+			std::vector<uintptr_t> masks;
+			for (const Site& access : accesses)
+			{
+				const uint8_t* from = std::max(text, reinterpret_cast<const uint8_t*>(access.address) - mask_reach);
+				const uint8_t* to = std::min(end, reinterpret_cast<const uint8_t*>(access.address) + mask_reach);
+				for (const uint8_t* p = from; p < to; ++p)
+				{
+					const size_t length = mask_at(p, end);
+					const auto address = reinterpret_cast<uintptr_t>(p);
+					if (length == 0)
+					{
+						continue;
+					}
+					// The REX form contains the plain form one byte in.
+					p += length - 1;
+					if (std::find(masks.begin(), masks.end(), address) != masks.end())
+					{
+						continue;
+					}
+					masks.push_back(address);
+					const Site& nearest = *std::min_element(accesses.begin(), accesses.end(), [&](const Site& a, const Site& b) {
+						return std::llabs(static_cast<long long>(a.address - address)) < std::llabs(static_cast<long long>(b.address - address));
+					});
+					sites.push_back({ address, static_cast<uint8_t>(length), static_cast<uint8_t>(length - 4), Kind::mask, nearest.outer });
+				}
+			}
+
+			if (sites.size() != expected_sites)
+			{
+				logx::write("object hash: found %zu table sites, expected %zu", sites.size(), expected_sites);
+				return false;
+			}
+			return true;
+		}
 
 		std::vector<uint8_t> with_imm32(const Site& site, uint32_t value)
 		{
-			std::vector<uint8_t> code = site.bytes;
+			std::vector<uint8_t> code(reinterpret_cast<const uint8_t*>(site.address), reinterpret_cast<const uint8_t*>(site.address) + site.length);
 			std::memcpy(code.data() + site.operand, &value, 4);
 			return code;
 		}
@@ -94,17 +199,16 @@ namespace objhash
 		uintptr_t base = 0;
 		uintptr_t end = 0;
 		sigscan::main_image(base, end);
-		for (const Site& site : sites)
+		uintptr_t name_table = 0;
+		std::vector<Site> sites;
+		if (!find_sites(base, name_table, sites))
 		{
-			if (!sigscan::bytes_at(base + site.rva, site.bytes))
-			{
-				logx::write("object hash: unexpected code at +0x%x; left at %u buckets", site.rva, old_bins);
-				return;
-			}
+			logx::write("object hash: left at %u buckets", old_bins);
+			return;
 		}
-		for (uint32_t rva : { name_table_rva, outer_table_rva })
+		for (uintptr_t table_address : { name_table, name_table + table_stride })
 		{
-			const auto* table = reinterpret_cast<const void* const*>(base + rva);
+			const auto* table = reinterpret_cast<const void* const*>(table_address);
 			for (uint32_t i = 0; i < old_bins; ++i)
 			{
 				if (table[i] != nullptr)
@@ -123,7 +227,7 @@ namespace objhash
 		}
 		for (const Site& site : sites)
 		{
-			const uintptr_t address = base + site.rva;
+			const uintptr_t address = site.address;
 			const auto table = reinterpret_cast<uintptr_t>(tables + (site.outer ? table_bytes : 0));
 			uint32_t value = 0;
 			switch (site.kind)
@@ -135,7 +239,7 @@ namespace objhash
 				value = static_cast<uint32_t>(table - base);
 				break;
 			case Kind::rip_disp:
-				value = static_cast<uint32_t>(static_cast<int32_t>(table - (address + site.bytes.size())));
+				value = static_cast<uint32_t>(static_cast<int32_t>(table - (address + site.length)));
 				break;
 			case Kind::size:
 				value = static_cast<uint32_t>(table_bytes);

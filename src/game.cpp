@@ -18,18 +18,9 @@ namespace game
 
 		Section text_section()
 		{
-			auto base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
-			auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-			auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-			const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
-			for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section)
-			{
-				if (memcmp(section->Name, ".text", 6) == 0)
-				{
-					return { base + section->VirtualAddress, section->Misc.VirtualSize };
-				}
-			}
-			return {};
+			Section text;
+			sigscan::main_text(text.data, text.size);
+			return text;
 		}
 
 		uintptr_t find_unique(const Section& text, const char* name, const char* signature)

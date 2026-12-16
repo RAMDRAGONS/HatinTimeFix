@@ -26,6 +26,9 @@ namespace sigscan
 	// The game executable's mapped range.
 	void main_image(uintptr_t& base, uintptr_t& end);
 
+	// The game executable's .text section; false when it has none.
+	bool main_text(const uint8_t*& data, size_t& size);
+
 	// Memory within rel32 reach (2 GB) of an image spanning [image_base, image_end).
 	void* allocate_near(uintptr_t image_base, uintptr_t image_end, size_t bytes, uint32_t protect);
 

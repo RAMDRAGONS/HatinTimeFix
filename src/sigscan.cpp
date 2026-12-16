@@ -108,6 +108,23 @@ namespace sigscan
 		end = base + nt->OptionalHeader.SizeOfImage;
 	}
 
+	bool main_text(const uint8_t*& data, size_t& size)
+	{
+		const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+		const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+		for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section)
+		{
+			if (memcmp(section->Name, ".text", 6) == 0)
+			{
+				data = base + section->VirtualAddress;
+				size = section->Misc.VirtualSize;
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void* allocate_near(uintptr_t image_base, uintptr_t image_end, size_t bytes, uint32_t protect)
 	{
 		constexpr uintptr_t granularity = 0x10000;

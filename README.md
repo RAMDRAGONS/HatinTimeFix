@@ -1,8 +1,20 @@
 # HatinTimeFix
 
-A mod for the 64-bit PC version of A Hat in Time that makes the game start, load and run better with large Steam Workshop mod collections.
+A mod for the 64-bit PC version of A Hat in Time that fixes technical problems in the game, with a few graphics tweaks alongside.
 
-It is a single `dinput8.dll` placed next to the game's executable, plus a settings file. It adds one controller file to the game and does not change any existing game or mod files.
+Fixes:
+- Slow startup and high memory use with large Steam Workshop collections
+- Cropped picture and oversized HUD on ultrawide screens
+- Xbox 360 button prompts on every XInput controller
+- Grass and distant stand-in pictures that ignore the draw distance setting
+- Uneven frame times caused by reflection probes in mod maps
+
+Tweaks:
+- Replacements for the game's ambient occlusion and Complex depth of field
+- Screen-space reflections reimplemented from November 2026 experimental branch builds
+- Optional bounce light and longer draw distance
+
+You don't need any Workshop mods to use it. It is a single `dinput8.dll` placed next to the game's executable, plus a settings file. It adds one controller file to the game and does not change any existing game or mod files.
 
 > [!IMPORTANT]
 > There are no prebuilt downloads yet. To use it you build the DLL yourself (see [Building](#building)).
@@ -21,7 +33,7 @@ It is a single `dinput8.dll` placed next to the game's executable, plus a settin
 
 - A Hat in Time on Steam, run with the 64-bit `HatinTimeGame.exe` in `Binaries/Win64`.
 - Windows, or Linux with Proton.
-- The most benefit comes with hundreds of Workshop mods installed. With few mods most fixes have little to do.
+- No Workshop mods are needed. The loading and memory fixes help most with hundreds of mods installed and have little to do with only a few. The rest doesn't depend on how many you have.
 
 The mod finds the game code it changes by searching for it when the game starts. If a game update moves or changes that code, the affected fixes switch themselves off and say so in the log, and the rest keep working.
 
@@ -47,34 +59,48 @@ Verifying the game files in Steam, or reinstalling the Modding Tools, puts the o
 
 ## What it does
 
-All of these are on by default and can be switched off one by one in `HatinTimeFix.ini`.
+Everything here is on by default unless it says otherwise. Almost all of it can be switched off piece by piece in `HatinTimeFix.ini`.
 
-**Startup and loading**
+### Fixes
+
+**Startup and loading** (mostly noticeable with many mods installed)
 - Reads and decompresses mod packages in parallel on all CPU cores instead of one IO thread.
 - Removes repeated work the game does once per installed mod: Steam queries, mod list copies, probes for missing localization files.
 - Larger object lookup tables, so finding objects by name stays fast with many mods loaded.
 - Loading screens no longer slow down the load by drawing frames as fast as possible.
 - Skips the "Ambiguous package name" popup that holds up startup when two mods ship a package with the same name (the game keeps the first package either way).
 
-**Memory and video memory**
+**Memory and video memory** (mostly noticeable with many mods installed)
 - Mod textures stream their high-resolution levels in when needed instead of all staying in video memory, sized to your GPU automatically.
 - Mod music and sound data stays on disk until a sound first plays.
 - Byte-identical textures shipped by different mods share one copy in video memory.
 - Drops editor-only source images that mod textures carry but the game never uses.
 
-**In game**
-- Faster UnrealScript class lookups and array sorting, which mod menus and the Death Wish map lean on.
+On one test setup with about 840 installed mods, texture streaming and sounds on demand together lowered peak memory during startup from 20.4 GB to 15.4 GB and mod texture video memory from about 6.5 GB to about 2.5 GB. Results depend on your mods and hardware.
+
+**Frame times**
 - Reflection probes in mod maps spread their work over several frames, which removes the alternating long and short frames they caused.
-- Brings back the screen-space reflections that a few experimental builds had in November 2026: shiny surfaces mirror what is on screen. It applies to every material that uses the game's cube map reflections, in mods too, so some places reflect that never did in those builds.
-- Replaces the game's ambient occlusion, the soft shadows in corners and where things touch, with a more accurate version without grain or dark outlines. It is also faster at the High setting. Some levels, Mafia Town and Alpine Skyline among them, have ambient occlusion turned off by the game; an option turns it on there too.
-- Optional bounce light, off by default: colors spread from lit surfaces to what is next to them, so a red wall tints the floor in front of it.
-- Replaces the game's Complex depth of field, the blur in front of and behind what the camera focuses on, with one that costs about the same however large the blur is. Things in front also blur over what is behind them.
-- The game's draw distance setting now also moves grass and the flat pictures that stand in for far Pons, torches and hookshot points, which used to overlap with the real ones or leave a gap. An option extends the draw distance beyond what the menu offers.
+- Faster UnrealScript class lookups and array sorting, which mod menus and the Death Wish map lean on.
+
+**Draw distance**
+- Grass and the flat pictures that stand in for far Pons, torches and hookshot points now follow the game's draw distance setting. The pictures used to overlap with the real ones or leave a gap.
+
+**Ultrawide screens**
 - On screens wider than 16:9, keeps the full height of the picture and widens the sides instead of cropping the top and bottom, in gameplay and cutscenes. Dialogue boxes, subtitles, the corner HUD and the homing attack and hookshot prompts keep their 16:9 size, and the act select screen, the inventory's item picker and the mod level menu line up again. Other menus and full-screen effects are not adjusted yet.
+
+**Controllers**
 - XInput controllers can use their own button prompts and binds instead of always the Xbox 360 ones. A file for the Switch 2 Pro Controller under Proton is included, with A to jump and confirm, B to interact and cancel, X to attack and Y to look up. Change its `[Binds]` section to rebind.
 - The Switch button prompts shown in the world cover every button the game has artwork for, whichever one Interact and Attack are on: red for Interact, blue for Attack.
 
-On one test setup with about 840 installed mods, texture streaming and sounds on demand together lowered peak memory during startup from 20.4 GB to 15.4 GB and mod texture video memory from about 6.5 GB to about 2.5 GB. Results depend on your mods and hardware.
+### Tweaks
+
+These change how the game looks, by choice rather than to fix something.
+
+- Replaces the game's ambient occlusion with a more accurate version without grain or dark outlines. It is also faster at the High setting. Some levels turn it off, so there is also an option, off by default, to force it on in every level.
+- Replaces the game's Complex depth of field with one that costs about the same however large the blur is. Things in front also blur over what is behind them.
+- Brings back the screen-space reflections that a few experimental builds had in November 2026: shiny surfaces mirror what is on screen. It applies to every material that uses the game's cube map reflections, in mods too, so some places reflect that never did in those builds.
+- Optional bounce light, off by default: colors spread from lit surfaces to what is next to them, so a red wall tints the floor in front of it.
+- Optional longer draw distance, off by default: multiplies the game's setting beyond what the menu offers.
 
 ## Settings
 
@@ -84,9 +110,6 @@ Settings people most often change:
 
 | Setting | What it does |
 |---|---|
-| `[ModList] SkipDisabledMods` | Off by default. When on, mods switched off in the mod menu are not loaded at all. Re-enabling one then needs a restart. |
-| `[Textures] StreamPoolSizeMB` | Video memory budget for texture streaming. `0` picks half of your GPU's memory, up to 8 GB. |
-| `[Textures] StreamTextureGroups` | Which kinds of mod textures stream. |
 | `[Reflections] Quality` | `0` off, `1` Low, `2` High, `3` Very High (default). Can be changed while the game runs. |
 | `[Reflections] Rays`, `Steps` | Heavier reflections for fast GPUs. `0` (default) uses what the quality level has. |
 | `[AmbientOcclusion] Method` | `0` the game's own, `1` XeGTAO (default), `2` GT-VBAO, which handles fences and other thin things better at about 1.3 times the cost. Can be changed while the game runs. |
@@ -94,6 +117,11 @@ Settings people most often change:
 | `[BounceLight] Enabled` | Off by default. Adds light that surfaces pass on to each other, which changes the look of the game. Needs the game's Ambient Occlusion setting to be on. Can be changed while the game runs. |
 | `[DepthOfField] Enabled` | On by default. Replaces the blur of the game's Complex depth of field setting. Can be changed while the game runs. |
 | `[DrawDistance] Scale` | `1` by default. Multiplies the game's Draw Distance setting: `2` keeps things visible twice as far away. Costs processor time. Can be changed while the game runs. |
+| `[Ultrawide] WidenView` | On by default. Shows more at the sides on screens wider than 16:9 instead of cropping the top and bottom. |
+| `[Input] MatchXInputPads` | On by default. Lets XInput controllers use their own prompts and binds. |
+| `[ModList] SkipDisabledMods` | Off by default. When on, mods switched off in the mod menu are not loaded at all. Re-enabling one then needs a restart. |
+| `[Textures] StreamPoolSizeMB` | Video memory budget for texture streaming. `0` picks half of your GPU's memory, up to 8 GB. |
+| `[Textures] StreamTextureGroups` | Which kinds of mod textures stream. |
 | `[Profile] CaptureKey` | A key that records a performance profile into the log. `0` (default) turns it off. |
 
 The `[Profile]` and `[Census]` sections are diagnostics for finding slow spots. They write detailed timings to the log and some of them slow the game down, so leave them off unless you are investigating a problem.

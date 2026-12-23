@@ -50,6 +50,7 @@ namespace config
 	inline bool all_switch_prompts = true;
 	inline int capture_key = 0x91;
 	inline bool trace_mod_use = false;
+	inline bool profile_gpu_passes = false;
 	inline bool suppress_ambiguous_package_dialog = true;
 
 	inline bool allocator_collect = true;

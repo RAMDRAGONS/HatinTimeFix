@@ -84,6 +84,7 @@ namespace config
 		allocator_lockless = read_bool(ini, L"Allocator", L"Lockless", allocator_lockless);
 		suppress_ambiguous_package_dialog = read_bool(ini, L"ModList", L"SuppressAmbiguousPackageDialog", suppress_ambiguous_package_dialog);
 		capture_key = read_int(ini, L"Profile", L"CaptureKey", capture_key);
+		profile_gpu_passes = read_bool(ini, L"Profile", L"GpuPasses", profile_gpu_passes);
 		trace_mod_use = read_bool(ini, L"Profile", L"TraceModUse", trace_mod_use);
 		cache_virtual_call_lookups = read_bool(ini, L"Engine", L"CacheVirtualCallLookups", cache_virtual_call_lookups);
 		fast_mem_crc = read_bool(ini, L"Engine", L"FastMemCrc", fast_mem_crc);

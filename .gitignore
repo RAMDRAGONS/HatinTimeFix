@@ -25,6 +25,7 @@ compile_commands.json
 HatinTimeFix.log
 HatinTimeFix.loadorder
 HatinTimeFix.used.tsv
+HatinTimeFix.gpu.tsv
 
 # Python
 __pycache__/

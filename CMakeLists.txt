@@ -28,6 +28,7 @@ add_library(dinput8 SHARED
 	src/log.cpp
 	src/sigscan.cpp
 	src/game.cpp
+	src/gpupasses.cpp
 	src/hooks.cpp
 	src/profiler.cpp
 	src/reflectionpatch.cpp

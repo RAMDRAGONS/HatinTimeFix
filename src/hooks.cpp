@@ -5,6 +5,7 @@
 #include "census.h"
 #include "config.h"
 #include "gamepad.h"
+#include "gpupasses.h"
 #include "log.h"
 #include "locfiles.h"
 #include "memcrc.h"
@@ -462,11 +463,16 @@ namespace hooks
 			{
 				reflections::before_device_update(rhi);
 			}
+			if (*reinterpret_cast<const int32_t*>(rhi + reflections::rhi_viewport_count) == 0)
+			{
+				gpupasses::device_changed(nullptr);
+			}
 			const uint64_t result = original::update_viewport_device(viewport);
 			if (reflect)
 			{
 				reflections::after_device_update(rhi);
 			}
+			gpupasses::device_changed(*reinterpret_cast<IDirect3DDevice9**>(rhi + reflections::rhi_device));
 			return result;
 		}
 

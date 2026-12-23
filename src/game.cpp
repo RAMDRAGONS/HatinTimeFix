@@ -331,6 +331,10 @@ namespace game
 			sym.create_occlusion_proxy = find_unique(text, "UAmbientOcclusionEffect::CreateSceneProxy",
 				"40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 8B DA 48 8B F9 48 85 D2 74 ? F6 42 0C 10");
 		}
+		sym.render_sprites = find_unique(text, "RenderBokehDOF", "4C 8B DC 57 41 56 41 57 48 81 EC 90 00 00 00 49 C7 43 98 FE FF FF FF");
+		sym.construct_focus_proxy = find_unique(text, "FDOFAndBloomPostProcessSceneProxy constructor",
+			"48 89 4C 24 08 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 58 48 89 6C 24 60 48 89 74 24 68 49 8B D8 48 8B F2 48 8B F9");
+		sym.largest_sprite = reinterpret_cast<float*>(rip_operand(sym.construct_focus_proxy, 0x309, { 0xF3, 0x0F, 0x10, 0x0D }, 8, "largest depth of field sprite"));
 		sym.gsys = reinterpret_cast<void**>(rip_operand(sym.localize, 0x61, { 0x48, 0x8B, 0x05 }, 7, "GSys"));
 		{
 			// lea rdx, L"Ambiguous package name: ..."; xor ecx, ecx; call appMsgf

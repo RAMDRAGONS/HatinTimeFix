@@ -35,6 +35,7 @@ add_library(dinput8 SHARED
 	src/reflections.cpp
 	src/screenpass.cpp
 	src/occlusion.cpp
+	src/dof.cpp
 	src/preload.cpp
 	src/modlist.cpp
 	src/census.cpp

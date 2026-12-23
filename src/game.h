@@ -122,6 +122,11 @@ namespace game
 		const int32_t* effect = nullptr;  // 0x141114A84
 		const int32_t* setting = nullptr; // AmbientOcclusion in the system settings, 0x1411149DC
 	};
+	// RenderBokehDOF, 0x1401A41E0: draws the sprites of Complex depth of field. `focus` is a field
+	// of the view.
+	using RenderSpritesFn = uint64_t (*)(void* scope, uint8_t* view, const float* focus, float size, int32_t quality, void* texture, int32_t adaptive);
+	// FDOFAndBloomPostProcessSceneProxy's constructor, 0x1401B5E60. Run on the game thread.
+	using ConstructFocusProxyFn = uint8_t* (*)(uint8_t* proxy, const uint8_t* effect, const uint8_t* level_settings);
 	using FullPathFn = ue3::FString* (*)(ue3::FString* out, const ue3::FString* in); // appConvertRelativePathToFull, 0x1401119E0
 	using NameToStringFn = ue3::FString* (*)(const void* name, ue3::FString* out);  // FName::ToString, 0x140135020
 
@@ -251,6 +256,9 @@ namespace game
 		uintptr_t render_occlusion = 0;
 		uintptr_t create_occlusion_proxy = 0;
 		OcclusionSwitches occlusion_switches;
+		uintptr_t render_sprites = 0;
+		uintptr_t construct_focus_proxy = 0;
+		float* largest_sprite = nullptr;              // DepthOfFieldBokehKernelSizeUpperBound, 0x141114B0C
 		void** gsys = nullptr;                        // USystem*, 0x14113F5B0
 		const uint32_t* crc_table = nullptr;          // GCRCTable, filled during appInit, 0x14116D830
 		uintptr_t exec_sort = 0;                      // UObject::execSort, dynamic array Sort(), 0x1400BE6F0

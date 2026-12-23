@@ -4,6 +4,8 @@
 
 #include <d3dcommon.h>
 
+#include <algorithm>
+
 namespace screenpass
 {
 	namespace
@@ -34,6 +36,16 @@ namespace screenpass
 	{
 		release(surface);
 		release(texture);
+	}
+
+	void Target::copy_level(IDirect3DDevice9* device, UINT level, IDirect3DSurface9* source) const
+	{
+		IDirect3DSurface9* destination = nullptr;
+		if (SUCCEEDED(texture->GetSurfaceLevel(level, &destination)))
+		{
+			device->StretchRect(source, nullptr, destination, nullptr, D3DTEXF_NONE);
+			destination->Release();
+		}
 	}
 
 	bool compile(const char* owner, std::string_view source, const char* function, const char* profile, std::initializer_list<Define> defines,
@@ -153,5 +165,15 @@ namespace screenpass
 		// One triangle over the whole view, past its edges by more than half a pixel.
 		const float vertices[3][4] = { { -1.1f, 1.1f, 0.0f, 1.0f }, { 3.5f, 1.1f, 0.0f, 1.0f }, { -1.1f, -3.5f, 0.0f, 1.0f } };
 		device_->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, vertices, sizeof(vertices[0]));
+	}
+
+	void Painter::draw_level(IDirect3DSurface9* target, const int32_t (&rect)[4], int level)
+	{
+		D3DSURFACE_DESC desc {};
+		target->GetDesc(&desc);
+		const int32_t left = rect[0] >> level;
+		const int32_t top = rect[1] >> level;
+		draw(target, { left, top, std::max(std::min((rect[0] + rect[2]) >> level, static_cast<int32_t>(desc.Width)) - left, 1),
+			std::max(std::min((rect[1] + rect[3]) >> level, static_cast<int32_t>(desc.Height)) - top, 1) });
 	}
 }

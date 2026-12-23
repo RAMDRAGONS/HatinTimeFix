@@ -68,6 +68,10 @@ namespace config
 		bounce_directions = std::clamp(read_int(ini, L"BounceLight", L"Directions", 0), 0, 9);
 		bounce_steps = std::clamp(read_int(ini, L"BounceLight", L"Steps", 0), 0, 8);
 		bounce_debug = read_bool(ini, L"BounceLight", L"Debug", false);
+		dof_enabled = read_bool(ini, L"DepthOfField", L"Enabled", true);
+		dof_rings = std::clamp(read_int(ini, L"DepthOfField", L"Rings", 0), 0, 6);
+		dof_size = std::clamp(read_float(ini, L"DepthOfField", L"Size", 1.0f), 0.0f, 4.0f);
+		dof_debug = read_bool(ini, L"DepthOfField", L"Debug", false);
 	}
 
 	void reload_effects()

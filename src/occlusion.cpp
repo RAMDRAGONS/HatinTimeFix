@@ -330,18 +330,6 @@ namespace occlusion
 			device->SetPixelShaderConstantF(6, apply, 1);
 		}
 
-		// The part of a level of half, quarter and so on size that a view covers.
-		void draw_level(IDirect3DSurface9* target, const int32_t (&rect)[4], int level)
-		{
-			D3DSURFACE_DESC desc {};
-			target->GetDesc(&desc);
-			const int32_t left = rect[0] >> level;
-			const int32_t top = rect[1] >> level;
-			const int32_t part[4] = { left, top, std::max(std::min((rect[0] + rect[2]) >> level, static_cast<int32_t>(desc.Width)) - left, 1),
-				std::max(std::min((rect[1] + rect[3]) >> level, static_cast<int32_t>(desc.Height)) - top, 1) };
-			painter.draw(target, part);
-		}
-
 		void draw_depth_levels(const int32_t (&rect)[4])
 		{
 			device->SetPixelShader(downsample_shader);
@@ -354,17 +342,11 @@ namespace occlusion
 				const float size[4] = { 1.0f / static_cast<float>(from.Width), 1.0f / static_cast<float>(from.Height), 0.0f, 0.0f };
 				device->SetPixelShaderConstantF(7, size, 1);
 				device->SetTexture(0, source.texture);
-				draw_level(target.surface, rect, level);
+				painter.draw_level(target.surface, rect, level);
 			}
-			// A level cannot be drawn while another one of the same texture is read.
 			for (int level = 1; level < depth_levels; ++level)
 			{
-				IDirect3DSurface9* surface = nullptr;
-				if (SUCCEEDED(depth.texture->GetSurfaceLevel(level, &surface)))
-				{
-					device->StretchRect(coarse_depth[level - 1].surface, nullptr, surface, nullptr, D3DTEXF_NONE);
-					surface->Release();
-				}
+				depth.copy_level(device, level, coarse_depth[level - 1].surface);
 			}
 		}
 
@@ -396,11 +378,11 @@ namespace occlusion
 			device->SetTexture(3, nullptr);
 			device->SetTexture(4, nullptr);
 			device->SetPixelShader(radiance_shader);
-			draw_level(radiance.surface, rect, 1);
+			painter.draw_level(radiance.surface, rect, 1);
 
 			device->SetTexture(3, radiance.texture);
 			device->SetPixelShader(bounce_shader);
-			draw_level(bounced[0].surface, rect, 1);
+			painter.draw_level(bounced[0].surface, rect, 1);
 
 			device->SetPixelShader(bounce_blur_shader);
 			// The first round evens out the 4x4 pattern of the samples, the wider one what is left.
@@ -414,7 +396,7 @@ namespace occlusion
 					device->SetTexture(4, nullptr);
 					device->SetRenderTarget(0, bounced[1 - pass].surface);
 					device->SetTexture(4, bounced[pass].texture);
-					draw_level(bounced[1 - pass].surface, rect, 1);
+					painter.draw_level(bounced[1 - pass].surface, rect, 1);
 				}
 			}
 			device->SetTexture(4, bounced[0].texture);

@@ -4,6 +4,7 @@
 #include "alloctrack.h"
 #include "census.h"
 #include "config.h"
+#include "dof.h"
 #include "gamepad.h"
 #include "gpupasses.h"
 #include "log.h"
@@ -29,7 +30,9 @@
 
 #include <MinHook.h>
 
+#include <limits>
 #include <string>
+#include <utility>
 
 namespace hooks
 {
@@ -468,6 +471,7 @@ namespace hooks
 			if (*reinterpret_cast<const int32_t*>(rhi + reflections::rhi_viewport_count) == 0)
 			{
 				occlusion::device_changed(nullptr);
+				dof::device_changed(nullptr);
 				gpupasses::device_changed(nullptr);
 			}
 			if (original::render_occlusion != nullptr)
@@ -484,6 +488,10 @@ namespace hooks
 			if (original::render_occlusion != nullptr)
 			{
 				occlusion::device_changed(device);
+			}
+			if (original::render_sprites != nullptr)
+			{
+				dof::device_changed(device);
 			}
 			gpupasses::device_changed(device);
 			return result;
@@ -525,6 +533,35 @@ namespace hooks
 		void* detour_create_occlusion_proxy(void* effect, const uint8_t* level_settings)
 		{
 			return original::create_occlusion_proxy(effect, config::occlusion_in_all_levels ? nullptr : level_settings);
+		}
+
+		uint64_t detour_render_sprites(void* scope, uint8_t* view, const float* focus, float size, int32_t quality, void* texture, int32_t adaptive)
+		{
+			dof::begin_sprites(view, *reinterpret_cast<const dof::Focus*>(focus), size);
+			const uint64_t result = original::render_sprites(scope, view, focus, size, quality, texture, adaptive);
+			dof::end_sprites();
+			return result;
+		}
+
+		uint8_t* detour_construct_focus_proxy(uint8_t* proxy, const uint8_t* effect, const uint8_t* level_settings)
+		{
+			if (!config::dof_enabled)
+			{
+				return original::construct_focus_proxy(proxy, effect, level_settings);
+			}
+			// Larger blurs would get the Standard one at half the size, to save the sprites' cost.
+			float& limit = *game::sym.largest_sprite;
+			const float game_limit = std::exchange(limit, std::numeric_limits<float>::max());
+			uint8_t* result = original::construct_focus_proxy(proxy, effect, level_settings);
+			limit = game_limit;
+			// The setting only zeroes the amounts when it is off. Without a size the passes are
+			// skipped too.
+			const auto amount = [proxy](size_t field) { return *reinterpret_cast<const float*>(proxy + field); };
+			if (amount(dof::proxy_most_near) <= 0.0f && amount(dof::proxy_most_far) <= 0.0f && amount(dof::proxy_least) <= 0.0f)
+			{
+				*reinterpret_cast<float*>(proxy + dof::proxy_kernel_size) = 0.0f;
+			}
+			return result;
 		}
 
 		uint64_t detour_add_shader(void* shader_type, uint8_t* shader)
@@ -1025,6 +1062,13 @@ namespace hooks
 						"UAmbientOcclusionEffect::CreateSceneProxy");
 				}
 			}
+		}
+		if (reflect && s.render_sprites != 0 && s.construct_focus_proxy != 0 && s.largest_sprite != nullptr
+			&& create(s.render_sprites, reinterpret_cast<void*>(&detour_render_sprites), original::render_sprites, "RenderBokehDOF"))
+		{
+			dof::install();
+			create(s.construct_focus_proxy, reinterpret_cast<void*>(&detour_construct_focus_proxy), original::construct_focus_proxy,
+				"FDOFAndBloomPostProcessSceneProxy constructor");
 		}
 		if ((config::profile || reflect) && s.update_viewport_device != 0)
 		{

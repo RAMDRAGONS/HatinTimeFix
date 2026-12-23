@@ -29,6 +29,10 @@ namespace screenpass
 
 		bool create(IDirect3DDevice9* device, UINT width, UINT height, D3DFORMAT format, UINT levels = 1);
 		void destroy();
+
+		// A level cannot be drawn while another one of the same texture is read, so the smaller
+		// ones are drawn elsewhere and copied in.
+		void copy_level(IDirect3DDevice9* device, UINT level, IDirect3DSurface9* source) const;
 	};
 
 	struct Define
@@ -64,6 +68,9 @@ namespace screenpass
 		void end();
 
 		void draw(IDirect3DSurface9* target, const int32_t (&rect)[4]);
+
+		// The part of a level of half, quarter and so on size that a rectangle covers.
+		void draw_level(IDirect3DSurface9* target, const int32_t (&rect)[4], int level);
 
 	private:
 		IDirect3DDevice9* device_ = nullptr;

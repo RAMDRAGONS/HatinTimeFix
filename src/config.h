@@ -55,6 +55,10 @@ namespace config
 	inline int bounce_directions = 0;     // 0: by the game's quality setting
 	inline int bounce_steps = 0;
 	inline bool bounce_debug = false;
+	inline bool dof_enabled = true;
+	inline int dof_rings = 0;      // 0: default
+	inline float dof_size = 1.0f;  // times the game's
+	inline bool dof_debug = false;
 	inline bool widen_view = true;
 	inline bool widen_cutscenes = true;
 	inline bool fit_dialogue = true;
@@ -79,7 +83,6 @@ namespace config
 
 	void load(const std::wstring& ini);
 
-	// Rereads the reflection, ambient occlusion and bounce light settings when the file changed,
-	// at most once a second.
+	// Rereads the settings of the replaced effects when the file changed, at most once a second.
 	void reload_effects();
 }

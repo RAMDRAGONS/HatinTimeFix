@@ -8,7 +8,7 @@ namespace screenpass
 {
 	namespace
 	{
-		constexpr DWORD sampler_count = 4;
+		constexpr DWORD sampler_count = 5;
 
 		using CompileShaderFn = HRESULT(WINAPI*)(LPCSTR source, UINT size, const void* defines, void* include, LPCSTR function, LPCSTR profile,
 			DWORD flags, void** code, void** errors, void** constants);

@@ -16,16 +16,25 @@ float4 WorldToViewX : register(c6);
 float4 WorldToViewY : register(c7);
 float4 WorldToViewZ : register(c8);
 float4 TraceSettings : register(c9);           // debug view, this ray, steps per ray, 1 / rays
+float4 RangeSettings : register(c10);          // RangePixel: 1 / source size, 1 for the scene itself
+                                               // TracePixel: texture coordinates to those of the tiles
 
 sampler2D SceneColorTexture : register(s0);    // a: encoded depth
 sampler2D SurfaceTexture : register(s1);       // world reflection vector * (1 + mip level), depth
 sampler2D BlueNoiseTexture : register(s2);
-sampler2D TracedTexture : register(s3);
+sampler2D TracedTexture : register(s3);        // also the source of RangePixel
+sampler2D DepthRangeTexture : register(s4);    // least and greatest encoded depth of each tile
 
 #define ROUGHNESS_LIMIT 0.45
+#define InvDepthScale (-1.0 / MinZ_MaxZRatio.x)
 
-// Squared, the most steps a ray can take. One loop that long takes the compiler many seconds.
-#define STEP_BLOCK 16
+// Steps that are tested at once against the tiles: the small block is for long strides, which
+// outgrow the tiles. The limit is on what the compiler gets through in a second or two.
+#define BLOCK_STEPS 16.0
+#define SMALL_BLOCK_STEPS 4.0
+#define MAX_BLOCKS 32
+#define SMALLEST_TILE_LEVEL 3.0 // 8 pixels
+#define LARGEST_TILE_LEVEL 9.0
 
 // How much of the roughness scatters the rays. At Very High the blur covers the rest.
 #if SSR_QUALITY == 3
@@ -46,6 +55,42 @@ float CalcSceneDepth(float2 UV)
 	float Encoded = tex2Dlod(SceneColorTexture, float4(UV, 0.0, 0.0)).a - (1.0 - MinZ_MaxZRatio.y);
 	// Sky never wrote a depth.
 	return abs(Encoded) > 1e-7 ? -MinZ_MaxZRatio.x / Encoded : 0.0;
+}
+
+// 1 / depth, which unlike the depth itself changes evenly along a line on the screen. Sky is 0.
+float CalcInvDepth(float2 UV)
+{
+	return (tex2Dlod(SceneColorTexture, float4(UV, 0.0, 0.0)).a - (1.0 - MinZ_MaxZRatio.y)) * InvDepthScale;
+}
+
+// Least and greatest 1 / depth around a stretch of a ray no longer than a tile of that level.
+float2 CalcInvDepthRange(float2 From, float2 To, float Level)
+{
+	From *= RangeSettings.xy;
+	To *= RangeSettings.xy;
+	Level -= SMALLEST_TILE_LEVEL;
+	float2 A = tex2Dlod(DepthRangeTexture, float4(From, 0.0, Level)).rg;
+	float2 B = tex2Dlod(DepthRangeTexture, float4(To, 0.0, Level)).rg;
+	float2 C = tex2Dlod(DepthRangeTexture, float4(From.x, To.y, 0.0, Level)).rg;
+	float2 D = tex2Dlod(DepthRangeTexture, float4(To.x, From.y, 0.0, Level)).rg;
+	float2 Range = float2(min(min(A.x, B.x), min(C.x, D.x)), max(max(A.y, B.y), max(C.y, D.y)));
+	return (Range - (1.0 - MinZ_MaxZRatio.y)) * InvDepthScale;
+}
+
+// Halves the resolution, keeping the least and greatest of every four depths.
+float4 RangePixel(float2 Pixel : VPOS) : COLOR0
+{
+	float2 UV = (Pixel * 2.0 + 0.5) * RangeSettings.xy;
+	float4 A = tex2Dlod(TracedTexture, float4(UV, 0.0, 0.0));
+	float4 B = tex2Dlod(TracedTexture, float4(UV + float2(RangeSettings.x, 0.0), 0.0, 0.0));
+	float4 C = tex2Dlod(TracedTexture, float4(UV + float2(0.0, RangeSettings.y), 0.0, 0.0));
+	float4 D = tex2Dlod(TracedTexture, float4(UV + RangeSettings.xy, 0.0, 0.0));
+	bool FromScene = RangeSettings.z > 0.5;
+	float4 Least = FromScene ? float4(A.a, B.a, C.a, D.a) : float4(A.r, B.r, C.r, D.r);
+	float4 Greatest = FromScene ? Least : float4(A.g, B.g, C.g, D.g);
+	Least.xy = min(Least.xy, Least.zw);
+	Greatest.xy = max(Greatest.xy, Greatest.zw);
+	return float4(min(Least.x, Least.y), max(Greatest.x, Greatest.y), 0.0, 0.0);
 }
 
 float3 SampleSceneColor(float2 UV)
@@ -157,71 +202,80 @@ float4 MarchReflection(float3 R, float3 P, float2 UV, float Roughness, float Off
 		float InvZEdge = lerp(InvZ0, 1.0 / RayEnd.z, TEdge);
 		float MarchSteps = clamp(ceil(RayPixels), 1.0, TraceSettings.z);
 
+		// A ray that travels away from the camera cannot hit a surface closer than its origin. That
+		// one is an object in front, which would be painted onto the floor behind it.
+		bool Away = InvZEdge <= InvZ0;
+		float NearestInvZ = Away && P.z > 2.001 ? 1.0 / (P.z - 2.0) : 1000.0;
+
 		bool Found = false;
 		float Lo = 0.0;
 		float Hi = 0.0;
-		float Thickness = 4.0;
 		float PrevT = 0.0;
-		bool PrevFront = true; // the ray starts on a visible surface
-		float StepIndex = 0.0;
-		[loop] for (int Block = 0; Block < STEP_BLOCK; ++Block)
+		float PrevBehind = 0.0; // the ray starts on a visible surface
+		// The first pixel and a half are the surface itself.
+		float2 RaySize = abs(ClippedRay) * BufferSize.xy;
+		float StepIndex = floor(1.5 / max(max(RaySize.x, RaySize.y), 0.001) * MarchSteps + Offset);
+		float Stride = max(RaySize.x, RaySize.y) / MarchSteps;
+		bool Outgrown = Stride * (BLOCK_STEPS - 1.0) > exp2(LARGEST_TILE_LEVEL);
+		float BlockSteps = Outgrown && MarchSteps <= MAX_BLOCKS * SMALL_BLOCK_STEPS ? SMALL_BLOCK_STEPS : BLOCK_STEPS;
+		float TileLevel = max(ceil(log2(max(Stride * (BlockSteps - 1.0), 1.0))), SMALLEST_TILE_LEVEL);
+		[loop] for (int Block = 0; Block < MAX_BLOCKS; ++Block)
 		{
 			if (Found || StepIndex >= MarchSteps)
 			{
 				break;
 			}
-			[loop] for (int Step = 0; Step < STEP_BLOCK; ++Step)
+			float2 Ends = float2(StepIndex + 1.0, min(StepIndex + BlockSteps, MarchSteps));
+			Ends = (Ends - Offset) / MarchSteps;
+			float2 TileInvZ = CalcInvDepthRange(UV + ClippedRay * Ends.x, UV + ClippedRay * Ends.y, TileLevel);
+			float2 EndInvZ = max(lerp(InvZ0, InvZEdge, Ends), 0.0001);
+			bool AllFront = TileInvZ.y <= min(EndInvZ.x, EndInvZ.y) || TileInvZ.x > NearestInvZ;
+			bool AllBehind = TileInvZ.x > max(EndInvZ.x, EndInvZ.y) && TileInvZ.y <= NearestInvZ;
+			if (TileLevel <= LARGEST_TILE_LEVEL && (PrevBehind > 0.5 ? AllBehind : AllFront))
 			{
-				StepIndex += 1.0;
-				if (Found || StepIndex > MarchSteps)
+				PrevT = Ends.y;
+				StepIndex += BlockSteps;
+				continue;
+			}
+			[loop] for (int Step = 0; Step < BLOCK_STEPS / 4.0; ++Step)
+			{
+				if (Found || StepIndex >= MarchSteps || Step * 4.0 >= BlockSteps)
 				{
 					break;
 				}
-				float T = (StepIndex - Offset) / MarchSteps;
-				float2 HitUV = UV + ClippedRay * T;
-				float ViewZ = 1.0 / max(lerp(InvZ0, InvZEdge, T), 0.0001);
-				float Rise = dot(ReconstructViewPosition(HitUV, ViewZ) - P, ViewUp);
-				if (Rise > Height)
+				// Four at once, so that their depths do not wait for each other.
+				float4 Index = StepIndex + float4(1.0, 2.0, 3.0, 4.0);
+				float4 T = (Index - Offset) / MarchSteps;
+				float4 SceneInvZ = float4(CalcInvDepth(UV + ClippedRay * T.x), CalcInvDepth(UV + ClippedRay * T.y),
+					CalcInvDepth(UV + ClippedRay * T.z), CalcInvDepth(UV + ClippedRay * T.w));
+				float4 RayInvZ = max(lerp(InvZ0, InvZEdge, T), 0.0001);
+				float4 Behind = (SceneInvZ > RayInvZ ? 1.0 : 0.0) * (SceneInvZ <= NearestInvZ ? 1.0 : 0.0) * (Index <= MarchSteps ? 1.0 : 0.0);
+				float4 Crossing = Behind * (1.0 - float4(PrevBehind, Behind.xyz));
+				if (dot(Crossing, 1.0) > 0.0)
 				{
-					StepIndex = MarchSteps;
-					break;
+					// The search below narrows the step down, so a gap that is left after it is the
+					// edge of an object the ray passes behind.
+					Lo = Crossing.x > 0.0 ? PrevT : (Crossing.y > 0.0 ? T.x : (Crossing.z > 0.0 ? T.y : T.z));
+					Hi = Crossing.x > 0.0 ? T.x : (Crossing.y > 0.0 ? T.y : (Crossing.z > 0.0 ? T.z : T.w));
+					Found = true;
 				}
-				float2 PixelDelta = abs(HitUV - UV) * BufferSize.xy;
-				if (max(PixelDelta.x, PixelDelta.y) > 1.5)
-				{
-					float HitDepth = CalcSceneDepth(HitUV);
-					float Delta = ViewZ - HitDepth;
-					// A ray that travels away from the camera cannot hit a surface closer than its
-					// origin. That one is an object in front, which would be painted onto the floor
-					// behind it.
-					bool OffRay = InvZEdge <= InvZ0 && HitDepth + 2.0 < P.z;
-					bool Front = HitDepth <= 0.001 || Delta <= 0.0 || OffRay;
-					if (PrevFront && !Front)
-					{
-						// The search below narrows the step down, so a gap that is left after it is
-						// the edge of an object the ray passes behind.
-						float PrevViewZ = 1.0 / max(lerp(InvZ0, InvZEdge, PrevT), 0.0001);
-						Lo = PrevT;
-						Hi = T;
-						Thickness = max(abs(ViewZ - PrevViewZ) * 0.04, max(ViewZ * 0.005, 4.0));
-						Found = true;
-					}
-					PrevT = T;
-					PrevFront = Front;
-				}
+				PrevT = T.w;
+				PrevBehind = Behind.w;
+				StepIndex += 4.0;
 			}
 		}
 
 		if (Found)
 		{
+			float ViewZ = 1.0 / max(lerp(InvZ0, InvZEdge, Hi), 0.0001);
+			float PrevViewZ = 1.0 / max(lerp(InvZ0, InvZEdge, Lo), 0.0001);
+			float Thickness = max(abs(ViewZ - PrevViewZ) * 0.04, max(ViewZ * 0.005, 4.0));
 			// Eight halvings bring a stride of many pixels inside one pixel.
 			[loop] for (int Refine = 0; Refine < 8; ++Refine)
 			{
 				float Mid = (Lo + Hi) * 0.5;
-				float MidZ = 1.0 / max(lerp(InvZ0, InvZEdge, Mid), 0.0001);
-				float MidDepth = CalcSceneDepth(UV + ClippedRay * Mid);
-				bool MidOffRay = InvZEdge <= InvZ0 && MidDepth + 2.0 < P.z;
-				if (MidDepth > 0.001 && MidZ > MidDepth && !MidOffRay)
+				float SceneInvZ = CalcInvDepth(UV + ClippedRay * Mid);
+				if (SceneInvZ > max(lerp(InvZ0, InvZEdge, Mid), 0.0001) && SceneInvZ <= NearestInvZ)
 				{
 					Hi = Mid;
 				}
@@ -232,12 +286,12 @@ float4 MarchReflection(float3 R, float3 P, float2 UV, float Roughness, float Off
 			}
 
 			float2 HitUV = UV + ClippedRay * Hi;
-			float ViewZ = 1.0 / max(lerp(InvZ0, InvZEdge, Hi), 0.0001);
+			ViewZ = 1.0 / max(lerp(InvZ0, InvZEdge, Hi), 0.0001);
 			float Rise = dot(ReconstructViewPosition(HitUV, ViewZ) - P, ViewUp);
 			float HitDepth = CalcSceneDepth(HitUV);
 			float Delta = ViewZ - HitDepth;
 			float2 PixelDelta = abs(HitUV - UV) * BufferSize.xy;
-			bool OffRay = InvZEdge <= InvZ0 && HitDepth + 2.0 < P.z;
+			bool OffRay = Away && HitDepth + 2.0 < P.z;
 			if (max(PixelDelta.x, PixelDelta.y) > 1.5 && Rise <= Height && HitDepth > 0.001 && !OffRay
 				&& Delta > 0.0 && Delta < Thickness)
 			{

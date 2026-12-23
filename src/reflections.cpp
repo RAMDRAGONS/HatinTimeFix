@@ -54,9 +54,14 @@ namespace reflections
 			std::vector<uint32_t> vertex;
 			std::vector<uint32_t> trace[quality_levels];
 			std::vector<uint32_t> blur;
+			std::vector<uint32_t> range;
 			std::vector<uint32_t> debug;
 			std::vector<uint8_t> noise; // A8R8G8B8
 		};
+
+		// Halvings from the scene to its largest tiles, and those before the smallest tiles.
+		constexpr int range_steps = 9;
+		constexpr int range_skipped = 2;
 
 		// What a view looked like when its reflections were traced.
 		struct ViewRecord
@@ -94,12 +99,15 @@ namespace reflections
 		Target surface;           // reflective surfaces
 		IDirect3DSurface9* multisampled_surface = nullptr;
 		Target traced;            // Very High only, before the blur
+		Target depth_range;       // least and greatest depth of tiles, all levels
+		Target depth_range_levels[range_steps]; // drawn one from the other, from half size on
 		Target history;           // what materials sample
 		IDirect3DTexture9* noise = nullptr;
 
 		screenpass::Painter painter;
 		IDirect3DPixelShader9* trace_shader[quality_levels] {};
 		IDirect3DPixelShader9* blur_shader = nullptr;
+		IDirect3DPixelShader9* range_shader = nullptr;
 		IDirect3DPixelShader9* debug_shader = nullptr;
 
 		// Holds a reference to every key, so an address is never reused for another shader.
@@ -191,7 +199,7 @@ namespace reflections
 		DWORD WINAPI prepare(void*)
 		{
 			const char* const names[quality_levels] = { "1", "2", "3" };
-			bool ok = screenpass::compile_vertex("reflections", prepared.vertex) && compile("BlurPixel", "3", prepared.blur) && compile("DebugPixel", "1", prepared.debug);
+			bool ok = screenpass::compile_vertex("reflections", prepared.vertex) && compile("BlurPixel", "3", prepared.blur) && compile("RangePixel", "1", prepared.range) && compile("DebugPixel", "1", prepared.debug);
 			for (int i = 0; ok && i < quality_levels; ++i)
 			{
 				ok = compile("TracePixel", names[i], prepared.trace[i]);
@@ -207,6 +215,11 @@ namespace reflections
 			surface.destroy();
 			release(multisampled_surface);
 			traced.destroy();
+			depth_range.destroy();
+			for (Target& level : depth_range_levels)
+			{
+				level.destroy();
+			}
 			history.destroy();
 			release(noise);
 			painter.destroy_saved_state();
@@ -226,6 +239,7 @@ namespace reflections
 				release(shader);
 			}
 			release(blur_shader);
+			release(range_shader);
 			release(debug_shader);
 			for (auto& [original, entry] : shaders)
 			{
@@ -316,6 +330,7 @@ namespace reflections
 			}
 			bool ok = painter.create(device, prepared.vertex)
 				&& SUCCEEDED(device->CreatePixelShader(words(prepared.blur), &blur_shader))
+				&& SUCCEEDED(device->CreatePixelShader(words(prepared.range), &range_shader))
 				&& SUCCEEDED(device->CreatePixelShader(words(prepared.debug), &debug_shader));
 			for (int i = 0; ok && i < quality_levels; ++i)
 			{
@@ -334,6 +349,15 @@ namespace reflections
 			bool ok = scene.create(device, width, height, target_format) && surface.create(device, width, height, target_format)
 				&& traced.create(device, width, height, target_format) && history.create(device, width, height, target_format) && create_noise()
 				&& painter.create_saved_state();
+			// Whole tiles of every level, so that each level halves exactly.
+			constexpr UINT tile = 1u << range_steps;
+			const UINT range_width = (width + tile - 1) / tile * tile;
+			const UINT range_height = (height + tile - 1) / tile * tile;
+			for (int i = 0; ok && i < range_steps; ++i)
+			{
+				ok = depth_range_levels[i].create(device, range_width >> (i + 1), range_height >> (i + 1), D3DFMT_G16R16F);
+			}
+			ok = ok && depth_range.create(device, range_width >> (range_skipped + 1), range_height >> (range_skipped + 1), D3DFMT_G16R16F, range_steps - range_skipped);
 			if (ok && samples != D3DMULTISAMPLE_NONE)
 			{
 				ok = SUCCEEDED(device->CreateRenderTarget(width, height, target_format, samples, sample_quality, FALSE, &multisampled_surface, nullptr));
@@ -577,6 +601,36 @@ namespace reflections
 			device->SetPixelShaderConstantF(0, constants[0], 9);
 		}
 
+		void draw_depth_range()
+		{
+			float from[2] = { static_cast<float>(width), static_cast<float>(height) };
+			for (int i = 0; i < range_steps; ++i)
+			{
+				const float settings[4] = { 1.0f / from[0], 1.0f / from[1], i == 0 ? 1.0f : 0.0f, 0.0f };
+				device->SetPixelShaderConstantF(10, settings, 1);
+				device->SetTexture(3, i == 0 ? scene.texture : depth_range_levels[i - 1].texture);
+				D3DSURFACE_DESC desc {};
+				depth_range_levels[i].surface->GetDesc(&desc);
+				draw(depth_range_levels[i].surface, range_shader, { 0, 0, static_cast<int32_t>(desc.Width), static_cast<int32_t>(desc.Height) });
+				from[0] = static_cast<float>(desc.Width);
+				from[1] = static_cast<float>(desc.Height);
+				IDirect3DSurface9* level = nullptr;
+				if (i >= range_skipped && SUCCEEDED(depth_range.texture->GetSurfaceLevel(i - range_skipped, &level)))
+				{
+					device->StretchRect(depth_range_levels[i].surface, nullptr, level, nullptr, D3DTEXF_NONE);
+					level->Release();
+				}
+			}
+			device->SetTexture(3, nullptr);
+			D3DSURFACE_DESC half {};
+			depth_range_levels[0].surface->GetDesc(&half);
+			const float settings[4] = { static_cast<float>(width) / static_cast<float>(half.Width * 2),
+				static_cast<float>(height) / static_cast<float>(half.Height * 2), 0.0f, 0.0f };
+			device->SetPixelShaderConstantF(10, settings, 1);
+			device->SetTexture(4, depth_range.texture);
+			device->SetSamplerState(4, D3DSAMP_MIPFILTER, D3DTEXF_POINT);
+		}
+
 		void log_settings(int quality, int rays, int steps)
 		{
 			static int logged[4] {};
@@ -604,6 +658,7 @@ namespace reflections
 			const int rays = config::reflection_rays != 0 && quality > 1 ? config::reflection_rays : level_defaults[quality - 1].rays;
 			const int steps = config::reflection_steps != 0 ? config::reflection_steps : level_defaults[quality - 1].steps;
 			log_settings(quality, rays, steps);
+			draw_depth_range();
 			const auto* views = read<const uint8_t*>(scene_renderer, renderer_views);
 			for (int32_t i = 0; i < view_count; ++i)
 			{

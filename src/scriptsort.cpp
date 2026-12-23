@@ -3,6 +3,7 @@
 #include "game.h"
 #include "hooks.h"
 #include "log.h"
+#include "scriptcall.h"
 
 #include <algorithm>
 #include <atomic>
@@ -16,24 +17,10 @@ namespace scriptsort
 {
 	namespace
 	{
+		using scriptcall::code;
+		using scriptcall::step;
+		using scriptcall::vfunc;
 		using ue3::object::field;
-
-#pragma pack(push, 4)
-		struct Frame
-		{
-			const void* vtable;
-			int32_t allow_suppression;
-			int32_t suppress_event_tag;
-			int32_t auto_emit_line_terminator;
-			uint8_t* node;
-			void* object;
-			const uint8_t* code;
-			uint8_t* locals;
-			void* previous;
-			void* out_parms;
-		};
-#pragma pack(pop)
-		static_assert(offsetof(Frame, node) == ue3::frame::node && offsetof(Frame, code) == ue3::frame::code && sizeof(Frame) == 68);
 
 		struct Delegate
 		{
@@ -45,33 +32,10 @@ namespace scriptsort
 		std::atomic<uint64_t> comparisons { 0 };
 		std::atomic<uint64_t> elements { 0 };
 
-		const uint8_t*& code(uint8_t* frame)
-		{
-			return *reinterpret_cast<const uint8_t**>(frame + ue3::frame::code);
-		}
-
-		void step(void* object, uint8_t* frame, void* out)
-		{
-			const uint8_t opcode = *code(frame)++;
-			game::sym.natives[opcode](object, frame, out);
-		}
-
-		template <class Fn>
-		Fn vfunc(const void* object, size_t slot)
-		{
-			return reinterpret_cast<Fn>((*static_cast<void* const* const*>(object))[slot]);
-		}
-
 		void copy_value(uint8_t* property, void* dest, const void* src)
 		{
 			using Fn = void (*)(uint8_t*, void*, const void*, void*, void*, void*);
 			vfunc<Fn>(property, ue3::property::copy_complete_value)(property, dest, src, nullptr, nullptr, nullptr);
-		}
-
-		void destroy_value(uint8_t* property, void* dest)
-		{
-			using Fn = void (*)(uint8_t*, void*);
-			vfunc<Fn>(property, ue3::property::destroy_value)(property, dest);
 		}
 
 		// One delegate call, set up exactly as the engine's Sort does it: both elements copied
@@ -101,15 +65,8 @@ namespace scriptsort
 				std::memset(locals, 0, parms_size_);
 				copy_value(inner_, locals, a);
 				copy_value(inner_, locals + element_size_, b);
-				Frame frame { game::sym.frame_vtable, 1, 0, 1, function_, object_,
-					field<const uint8_t*>(function_, ue3::function::script), locals, nullptr, nullptr };
 				int32_t result = 0;
-				reinterpret_cast<game::ProcessInternalFn>(game::sym.process_internal)(object_, reinterpret_cast<uint8_t*>(&frame), &result);
-				for (uint8_t* p = field<uint8_t*>(function_, ue3::function::constructor_link); p != nullptr;
-					 p = field<uint8_t*>(p, ue3::property::constructor_link_next))
-				{
-					destroy_value(p, locals + field<int32_t>(p, ue3::property::offset));
-				}
+				scriptcall::run(object_, function_, locals, &result);
 				++count;
 				return result;
 			}
@@ -198,11 +155,7 @@ namespace scriptsort
 		code(frame) += 2; // skip offset past the arguments
 		Delegate delegate {};
 		step(object, frame, &delegate);
-		++code(frame); // EX_EndFunctionParms
-		if (*code(frame) == 0x41) // EX_DebugInfo
-		{
-			step(field<void*>(frame, ue3::frame::object), frame, nullptr);
-		}
+		scriptcall::finish_arguments(frame);
 		using IsPendingKillFn = int32_t (*)(void*);
 		uint8_t* function = delegate.function_name != 0 && delegate.object != nullptr
 				&& vfunc<IsPendingKillFn>(delegate.object, ue3::object::is_pending_kill)(delegate.object) == 0

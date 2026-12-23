@@ -48,6 +48,7 @@ add_library(dinput8 SHARED
 	src/texshare.cpp
 	src/texstream.cpp
 	src/cubecapture.cpp
+	src/scriptcall.cpp
 	src/usetrace.cpp
 	src/dinput8.def
 )

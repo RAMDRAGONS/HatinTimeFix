@@ -6,13 +6,18 @@
 
 #include <cstring>
 #include <cwchar>
-#include <initializer_list>
 #include <vector>
 
 namespace switchprompts
 {
 	namespace
 	{
+		using scriptcall::call;
+		using scriptcall::find_child;
+		using scriptcall::find_object;
+		using scriptcall::make_locals;
+		using scriptcall::replace;
+		using scriptcall::replaceable;
 		using ue3::object::field;
 		using ue3::object::ref;
 
@@ -47,14 +52,6 @@ namespace switchprompts
 		uint8_t* attack_function = nullptr;   // Hat_HUDElementHomingAttack.GetSwitchButtonReplacement
 		size_t interact_icon_offset = 0;      // CacheCursorGamepadInfo.IconName in the cursor element
 
-		// A script function's parameter that a value is written to before calling it.
-		struct Parameter
-		{
-			size_t offset;
-			const void* value;
-			size_t size;
-		};
-
 		struct
 		{
 			void* klass = nullptr; // MaterialInstanceConstant
@@ -76,21 +73,6 @@ namespace switchprompts
 				}
 			}
 			return nullptr;
-		}
-
-		std::vector<uint64_t> make_locals(const uint8_t* function)
-		{
-			return std::vector<uint64_t>((static_cast<size_t>(field<int32_t>(function, ue3::function::parms_size)) + 7) / 8 + 1);
-		}
-
-		void call(void* object, uint8_t* function, std::initializer_list<Parameter> parameters)
-		{
-			std::vector<uint64_t> parms = make_locals(function);
-			for (const Parameter& p : parameters)
-			{
-				std::memcpy(reinterpret_cast<uint8_t*>(parms.data()) + p.offset, p.value, p.size);
-			}
-			game::sym.process_event(object, function, parms.data(), nullptr);
 		}
 
 		// Made on first use: rendering is not set up yet when the pad is found.
@@ -146,49 +128,6 @@ namespace switchprompts
 			void* material = nullptr;
 			scriptcall::run(object, attack_function, reinterpret_cast<uint8_t*>(locals.data()), &material);
 			set_result(result, material == nullptr && prompt != nullptr ? recoloured(*prompt, attack_colour) : material);
-		}
-
-		uint8_t* find_object(const wchar_t* path)
-		{
-			// Everything derives from Object, so asking for that class matches any object.
-			static void* object_class = nullptr;
-			const ue3::TArray<void*>& objects = *game::sym.objects;
-			for (int32_t i = 0; object_class == nullptr && i < objects.num; ++i)
-			{
-				if (objects.data[i] != nullptr)
-				{
-					object_class = field<void*>(objects.data[i], ue3::object::klass);
-					while (void* super = field<void*>(object_class, ue3::object::super_struct))
-					{
-						object_class = super;
-					}
-				}
-			}
-			return static_cast<uint8_t*>(reinterpret_cast<game::StaticFindObjectFn>(game::sym.static_find_object)(object_class, 0, path, 0));
-		}
-
-		uint8_t* find_child(const uint8_t* parent, const wchar_t* name)
-		{
-			uint8_t* child = parent != nullptr ? field<uint8_t*>(parent, ue3::structure::children) : nullptr;
-			while (child != nullptr && _wcsicmp(game::object_name(child).c_str(), name) != 0)
-			{
-				child = field<uint8_t*>(child, ue3::structure::field_next);
-			}
-			return child;
-		}
-
-		// A script function is bound to ProcessInternal, which also confirms the layout.
-		bool replaceable(const uint8_t* function)
-		{
-			return function != nullptr && field<uintptr_t>(function, ue3::function::func) == game::sym.process_internal
-				&& (field<uint32_t>(function, ue3::function::function_flags) & (ue3::function::flag_native | ue3::function::flag_defined)) == ue3::function::flag_defined;
-		}
-
-		// CallFunction only goes through Func for native functions.
-		void replace(uint8_t* function, game::NativeFn native)
-		{
-			ref<game::NativeFn>(function, ue3::function::func) = native;
-			ref<uint32_t>(function, ue3::function::function_flags) |= ue3::function::flag_native;
 		}
 	}
 

@@ -69,6 +69,7 @@ All of these are on by default and can be switched off one by one in `HatinTimeF
 - Replaces the game's ambient occlusion, the soft shadows in corners and where things touch, with a more accurate version without grain or dark outlines. It is also faster at the High setting. Some levels, Mafia Town and Alpine Skyline among them, have ambient occlusion turned off by the game; an option turns it on there too.
 - Optional bounce light, off by default: colors spread from lit surfaces to what is next to them, so a red wall tints the floor in front of it.
 - Replaces the game's Complex depth of field, the blur in front of and behind what the camera focuses on, with one that costs about the same however large the blur is. Things in front also blur over what is behind them.
+- The game's draw distance setting now also moves grass and the flat pictures that stand in for far Pons, torches and hookshot points, which used to overlap with the real ones or leave a gap. An option extends the draw distance beyond what the menu offers.
 - On screens wider than 16:9, keeps the full height of the picture and widens the sides instead of cropping the top and bottom, in gameplay and cutscenes. Dialogue boxes, subtitles, the corner HUD and the homing attack and hookshot prompts keep their 16:9 size, and the act select screen, the inventory's item picker and the mod level menu line up again. Other menus and full-screen effects are not adjusted yet.
 - XInput controllers can use their own button prompts and binds instead of always the Xbox 360 ones. A file for the Switch 2 Pro Controller under Proton is included, with A to jump and confirm, B to interact and cancel, X to attack and Y to look up. Change its `[Binds]` section to rebind.
 - The Switch button prompts shown in the world cover every button the game has artwork for, whichever one Interact and Attack are on: red for Interact, blue for Attack.
@@ -92,6 +93,7 @@ Settings people most often change:
 | `[AmbientOcclusion] AllLevels` | Off by default. Turns ambient occlusion on in levels that disable it. |
 | `[BounceLight] Enabled` | Off by default. Adds light that surfaces pass on to each other, which changes the look of the game. Needs the game's Ambient Occlusion setting to be on. Can be changed while the game runs. |
 | `[DepthOfField] Enabled` | On by default. Replaces the blur of the game's Complex depth of field setting. Can be changed while the game runs. |
+| `[DrawDistance] Scale` | `1` by default. Multiplies the game's Draw Distance setting: `2` keeps things visible twice as far away. Costs processor time. Can be changed while the game runs. |
 | `[Profile] CaptureKey` | A key that records a performance profile into the log. `0` (default) turns it off. |
 
 The `[Profile]` and `[Census]` sections are diagnostics for finding slow spots. They write detailed timings to the log and some of them slow the game down, so leave them off unless you are investigating a problem.

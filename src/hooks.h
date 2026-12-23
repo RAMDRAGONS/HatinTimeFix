@@ -66,6 +66,9 @@ namespace hooks
 		inline game::RenderOcclusionFn render_occlusion = nullptr;
 		inline game::CreateOcclusionProxyFn create_occlusion_proxy = nullptr;
 		inline game::RenderSpritesFn render_sprites = nullptr;
+		inline game::DrawDistanceScaleFn draw_distance_scale = nullptr;
+		inline game::CullObjectFn cull_object = nullptr;
+		inline game::SetInstancedMeshFn set_instanced_mesh = nullptr;
 		inline game::ConstructFocusProxyFn construct_focus_proxy = nullptr;
 		inline game::PerspectiveMatrixFn perspective_matrix = nullptr;
 		inline game::FindSetupByGuidFn find_setup_by_guid = nullptr;

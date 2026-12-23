@@ -5,6 +5,7 @@
 #include "census.h"
 #include "config.h"
 #include "dof.h"
+#include "drawdistance.h"
 #include "gamepad.h"
 #include "gpupasses.h"
 #include "log.h"
@@ -30,6 +31,8 @@
 
 #include <MinHook.h>
 
+#include <algorithm>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <utility>
@@ -336,11 +339,23 @@ namespace hooks
 
 		thread_local float view_widening = 1.0f;
 
+		bool fits_screen()
+		{
+			return config::widen_view || config::fit_dialogue || config::fit_hud || config::fit_menus;
+		}
+
 		void* detour_calc_scene_view(uint8_t* player, void* family, void* location, void* rotation, void* viewport, void* drawer)
 		{
-			view_widening = ultrawide::begin_view(player, viewport);
+			if (fits_screen())
+			{
+				view_widening = ultrawide::begin_view(player, viewport);
+			}
 			void* view = original::calc_scene_view(player, family, location, rotation, viewport, drawer);
 			view_widening = 1.0f;
+			if (view != nullptr && original::draw_distance_scale != nullptr)
+			{
+				drawdistance::extend_detail(static_cast<uint8_t*>(view));
+			}
 			return view;
 		}
 
@@ -562,6 +577,26 @@ namespace hooks
 				*reinterpret_cast<float*>(proxy + dof::proxy_kernel_size) = 0.0f;
 			}
 			return result;
+		}
+
+		float detour_draw_distance_scale(const void* settings)
+		{
+			const float scale = original::draw_distance_scale(settings);
+			const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+			const auto& limits = game::sym.draw_distance_returns;
+			return std::find(std::begin(limits), std::end(limits), caller) != std::end(limits) ? drawdistance::scale(scale) : scale;
+		}
+
+		uint64_t detour_cull_object(uint8_t* culler, uint8_t** entry)
+		{
+			drawdistance::ObjectScope scope(*entry, original::draw_distance_scale(game::sym.system_settings));
+			return original::cull_object(culler, entry);
+		}
+
+		uint64_t detour_set_instanced_mesh(void* parameters, void* shader, uint8_t* mesh, int32_t element, const uint8_t* view)
+		{
+			drawdistance::InstanceScope scope(mesh, original::draw_distance_scale(game::sym.system_settings));
+			return original::set_instanced_mesh(parameters, shader, mesh, element, view);
 		}
 
 		uint64_t detour_add_shader(void* shader_type, uint8_t* shader)
@@ -990,9 +1025,9 @@ namespace hooks
 		{
 			cubecapture::install(s.capture_scene_cube);
 		}
-		if ((config::widen_view || config::fit_dialogue || config::fit_hud || config::fit_menus) && s.perspective_matrix != 0
+		if (((fits_screen() && s.perspective_matrix != 0) || s.draw_distance_scale != 0)
 			&& create(s.calc_scene_view, reinterpret_cast<void*>(&detour_calc_scene_view), original::calc_scene_view, "ULocalPlayer::CalcSceneView")
-			&& config::widen_view)
+			&& config::widen_view && s.perspective_matrix != 0)
 		{
 			create(s.perspective_matrix, reinterpret_cast<void*>(&detour_perspective_matrix), original::perspective_matrix, "FPerspectiveMatrix constructor");
 		}
@@ -1069,6 +1104,15 @@ namespace hooks
 			dof::install();
 			create(s.construct_focus_proxy, reinterpret_cast<void*>(&detour_construct_focus_proxy), original::construct_focus_proxy,
 				"FDOFAndBloomPostProcessSceneProxy constructor");
+		}
+		if (s.draw_distance_scale != 0
+			&& create(s.draw_distance_scale, reinterpret_cast<void*>(&detour_draw_distance_scale), original::draw_distance_scale, "GetMaxDrawDistanceScale"))
+		{
+			create(s.cull_object, reinterpret_cast<void*>(&detour_cull_object), original::cull_object, "object draw distance check");
+			if (s.set_instanced_mesh != 0)
+			{
+				create(s.set_instanced_mesh, reinterpret_cast<void*>(&detour_set_instanced_mesh), original::set_instanced_mesh, "instanced mesh parameters");
+			}
 		}
 		if ((config::profile || reflect) && s.update_viewport_device != 0)
 		{

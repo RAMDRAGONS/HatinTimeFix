@@ -72,6 +72,7 @@ namespace config
 		dof_rings = std::clamp(read_int(ini, L"DepthOfField", L"Rings", 0), 0, 6);
 		dof_size = std::clamp(read_float(ini, L"DepthOfField", L"Size", 1.0f), 0.0f, 4.0f);
 		dof_debug = read_bool(ini, L"DepthOfField", L"Debug", false);
+		draw_distance = std::clamp(read_float(ini, L"DrawDistance", L"Scale", 1.0f), 0.1f, 100.0f);
 	}
 
 	void reload_effects()

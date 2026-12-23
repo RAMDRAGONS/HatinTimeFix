@@ -320,7 +320,9 @@ namespace gpupasses
 				GetPrivateProfileStringW(L"SystemSettings", name, L"?", value, 32, ini.c_str());
 				text += logx::narrow(name) + "=" + logx::narrow(value) + " ";
 			}
-			return text;
+			char distance[32];
+			std::snprintf(distance, sizeof(distance), "DrawDistance=%g ", config::draw_distance);
+			return text + distance;
 		}
 
 		void report()

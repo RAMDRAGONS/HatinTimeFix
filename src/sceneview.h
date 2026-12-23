@@ -21,6 +21,7 @@ namespace sceneview
 	constexpr size_t view_origin = 1008;          // FVector4, w 0 for orthographic views
 	constexpr size_t view_depth_encoding = 1360;  // FVector4, MinZ_MaxZRatio in shaders
 	constexpr size_t view_position_scale_bias = 1376; // FVector4, ScreenPositionScaleBias in shaders
+	constexpr size_t view_lod_distance_factor = 1392; // float, then its square
 	constexpr size_t view_effect_flags = 1452;    // bit 0: the level allows ambient occlusion
 	constexpr size_t view_size = 5120;            // sizeof(FViewInfo)
 

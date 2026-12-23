@@ -127,6 +127,13 @@ namespace game
 	using RenderSpritesFn = uint64_t (*)(void* scope, uint8_t* view, const float* focus, float size, int32_t quality, void* texture, int32_t adaptive);
 	// FDOFAndBloomPostProcessSceneProxy's constructor, 0x1401B5E60. Run on the game thread.
 	using ConstructFocusProxyFn = uint8_t* (*)(uint8_t* proxy, const uint8_t* effect, const uint8_t* level_settings);
+	// FSystemSettings::GetMaxDrawDistanceScale, 0x140324740.
+	using DrawDistanceScaleFn = float (*)(const void* settings);
+	// Checks one object against all views, 0x140823C80. `entry` starts with a pointer to its
+	// FPrimitiveSceneInfoCompact.
+	using CullObjectFn = uint64_t (*)(uint8_t* culler, uint8_t** entry);
+	// FInstancedStaticMeshVertexFactoryShaderParameters::SetMesh, 0x140221670.
+	using SetInstancedMeshFn = uint64_t (*)(void* parameters, void* shader, uint8_t* mesh, int32_t element, const uint8_t* view);
 	using FullPathFn = ue3::FString* (*)(ue3::FString* out, const ue3::FString* in); // appConvertRelativePathToFull, 0x1401119E0
 	using NameToStringFn = ue3::FString* (*)(const void* name, ue3::FString* out);  // FName::ToString, 0x140135020
 
@@ -256,6 +263,14 @@ namespace game
 		uintptr_t render_occlusion = 0;
 		uintptr_t create_occlusion_proxy = 0;
 		OcclusionSwitches occlusion_switches;
+		uintptr_t draw_distance_scale = 0;
+		// Return addresses of the calls that limit how far things are drawn or kept moving: objects,
+		// lights, shadows, and characters twice. Others pick levels of detail or the step of
+		// particle systems, which gets longer the larger the scale is.
+		uintptr_t draw_distance_returns[5] = {};
+		const void* system_settings = nullptr;        // GSystemSettings, 0x141114990
+		uintptr_t cull_object = 0;
+		uintptr_t set_instanced_mesh = 0;
 		uintptr_t render_sprites = 0;
 		uintptr_t construct_focus_proxy = 0;
 		float* largest_sprite = nullptr;              // DepthOfFieldBokehKernelSizeUpperBound, 0x141114B0C

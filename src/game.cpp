@@ -4,6 +4,7 @@
 #include "sigscan.h"
 
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 namespace game
@@ -335,6 +336,50 @@ namespace game
 		sym.construct_focus_proxy = find_unique(text, "FDOFAndBloomPostProcessSceneProxy constructor",
 			"48 89 4C 24 08 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 58 48 89 6C 24 60 48 89 74 24 68 49 8B D8 48 8B F2 48 8B F9");
 		sym.largest_sprite = reinterpret_cast<float*>(rip_operand(sym.construct_focus_proxy, 0x309, { 0xF3, 0x0F, 0x10, 0x0D }, 8, "largest depth of field sprite"));
+		{
+			const uintptr_t scale = find_unique(text, "GetMaxDrawDistanceScale", "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 85 C0 74 ? F3 0F 10 83 F0 00 00 00");
+			const uintptr_t cull = find_unique(text, "object draw distance check", "4C 8B DC 55 57 41 54 41 55 41 56 41 57 49 8D 6B A1");
+			const uintptr_t instanced = find_unique(text, "instanced mesh parameters", "48 8B C4 48 89 58 10 55 57 41 56 48 81 EC 90 00 00 00");
+			sym.system_settings = reinterpret_cast<const void*>(rip_operand(cull, 0x174, { 0x48, 0x8D, 0x0D }, 7, "GSystemSettings"));
+			// mulss xmm0, [r14+40h]; minss xmm0, [r13+841Ch], then comiss xmm1, [r14+3Ch], and
+			// mov rcx, [rbp+11Ch]
+			if (scale != 0 && sym.system_settings != nullptr && sigscan::bytes_at(cull + 0x19A, { 0xF3, 0x41, 0x0F, 0x59, 0x46, 0x40, 0xF3, 0x41, 0x0F, 0x5D, 0x85, 0x1C, 0x84, 0x00, 0x00 })
+				&& sigscan::bytes_at(cull + 0x1AF, { 0x41, 0x0F, 0x2F, 0x4E, 0x3C }))
+			{
+				sym.draw_distance_scale = scale;
+				sym.cull_object = cull;
+				const uintptr_t light = find_unique(text, "light draw distance check", "48 89 5C 24 08 48 89 74 24 10 57 48 81 EC 80 00 00 00 0F 29 74 24 70");
+				const uintptr_t shadow = find_unique(text, "object shadow setup",
+					"48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 08 FE FF FF 48 81 EC C0 02 00 00 48 C7 45 40 FE FF FF FF");
+				const uintptr_t relevant = find_unique(text, "Hat_NPCManager::IsNPCRelevant", "40 56 41 56 48 83 EC 68 83 3D ? ? ? ? 00");
+				const uintptr_t groups = find_unique(text, "Hat_NPCManager::UpdateGroups", "89 54 24 10 53 41 57");
+				const struct
+				{
+					uintptr_t function;
+					size_t call;
+				} limits[] = { { cull, 0x180 }, { light, 0x73 }, { shadow, 0x1BD }, { relevant, 0x1F4 }, { groups, 0x1EF } };
+				for (size_t i = 0; i < std::size(limits); ++i)
+				{
+					const uintptr_t call = limits[i].function + limits[i].call;
+					if (limits[i].function != 0 && sigscan::bytes_at(call, { 0xE8 }) && sigscan::rip_target(call, 1, 5) == scale)
+					{
+						sym.draw_distance_returns[i] = call + 5;
+					}
+					else
+					{
+						logx::write("draw distance call %zu: not found, it keeps the game's setting", i);
+					}
+				}
+				if (instanced != 0 && sigscan::bytes_at(instanced + 0x296, { 0x48, 0x8B, 0x8D, 0x1C, 0x01, 0x00, 0x00 }))
+				{
+					sym.set_instanced_mesh = instanced;
+				}
+			}
+			else
+			{
+				logx::write("draw distance checks are not laid out as expected; the game's own are used");
+			}
+		}
 		sym.gsys = reinterpret_cast<void**>(rip_operand(sym.localize, 0x61, { 0x48, 0x8B, 0x05 }, 7, "GSys"));
 		{
 			// lea rdx, L"Ambiguous package name: ..."; xor ecx, ecx; call appMsgf

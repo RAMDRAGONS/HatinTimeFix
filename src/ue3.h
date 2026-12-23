@@ -71,6 +71,7 @@ namespace ue3
 	{
 		constexpr size_t parms_size = 0x88;       // bytes of parameters and locals
 		constexpr size_t script = 0x8C;           // bytecode, Script.GetData()
+		constexpr size_t script_size = 0x94;      // Script.Num()
 		constexpr size_t constructor_link = 0xB8; // first UProperty needing destruction
 		constexpr size_t function_flags = 0xD0;
 		constexpr size_t func = 0xF0;             // native code, ProcessInternal for script functions
@@ -92,6 +93,7 @@ namespace ue3
 		constexpr size_t offset = 0x8C;
 		constexpr size_t constructor_link_next = 0x98;
 		constexpr size_t array_inner = 0xA8;      // UArrayProperty::Inner
+		constexpr size_t bool_mask = 0xA8;        // UBoolProperty::BitMask, bit in the uint32 at offset
 		constexpr uint32_t flag_need_ctor_link = 0x400000;
 		// vtable slots
 		constexpr size_t copy_complete_value = 0x2C8 / 8;

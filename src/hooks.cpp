@@ -19,6 +19,7 @@
 #include "texshare.h"
 #include "cubecapture.h"
 #include "texstream.h"
+#include "ultrawide.h"
 #include "usetrace.h"
 #include "texstrip.h"
 
@@ -324,6 +325,28 @@ namespace hooks
 		{
 			cubecapture::Scope scope(probe);
 			original::capture_scene_cube(probe, view_family);
+		}
+
+		thread_local float view_widening = 1.0f;
+
+		void* detour_calc_scene_view(uint8_t* player, void* family, void* location, void* rotation, void* viewport, void* drawer)
+		{
+			view_widening = ultrawide::begin_view(player, viewport);
+			void* view = original::calc_scene_view(player, family, location, rotation, viewport, drawer);
+			view_widening = 1.0f;
+			return view;
+		}
+
+		void* detour_perspective_matrix(void* out, float half_fov_x, float half_fov_y, float mult_x, float mult_y, float min_z, float max_z)
+		{
+			// mult_x is 1 when the horizontal FOV is the fixed one. The other setting in the
+			// engine's ini already widens the view with the screen.
+			if (mult_x == 1.0f)
+			{
+				mult_x /= view_widening;
+				mult_y /= view_widening;
+			}
+			return original::perspective_matrix(out, half_fov_x, half_fov_y, mult_x, mult_y, min_z, max_z);
 		}
 
 		thread_local void* xinput_pad_match = nullptr;
@@ -860,6 +883,12 @@ namespace hooks
 				"FSceneCaptureProbeCube::CaptureScene"))
 		{
 			cubecapture::install(s.capture_scene_cube);
+		}
+		if ((config::widen_view || config::fit_dialogue || config::fit_hud || config::fit_menus) && s.perspective_matrix != 0
+			&& create(s.calc_scene_view, reinterpret_cast<void*>(&detour_calc_scene_view), original::calc_scene_view, "ULocalPlayer::CalcSceneView")
+			&& config::widen_view)
+		{
+			create(s.perspective_matrix, reinterpret_cast<void*>(&detour_perspective_matrix), original::perspective_matrix, "FPerspectiveMatrix constructor");
 		}
 		if (config::match_xinput_pads && s.xinput_name_lookup_return != 0
 			&& create(s.find_setup_by_guid, reinterpret_cast<void*>(&detour_find_setup_by_guid), original::find_setup_by_guid, "controller setup by GUID"))

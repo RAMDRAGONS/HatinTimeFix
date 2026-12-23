@@ -51,6 +51,7 @@ add_library(dinput8 SHARED
 	src/gamepad.cpp
 	src/scriptcall.cpp
 	src/switchprompts.cpp
+	src/ultrawide.cpp
 	src/usetrace.cpp
 	src/dinput8.def
 )

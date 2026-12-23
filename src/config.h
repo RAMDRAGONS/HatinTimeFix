@@ -36,6 +36,11 @@ namespace config
 	inline bool load_mod_sounds_on_demand = true;
 	inline bool limit_loading_screen_rate = true;
 	inline bool spread_cube_captures = true;
+	inline bool widen_view = true;
+	inline bool widen_cutscenes = true;
+	inline bool fit_dialogue = true;
+	inline bool fit_hud = true;
+	inline bool fit_menus = true;
 	inline bool match_xinput_pads = true;
 	inline bool all_switch_prompts = true;
 	inline int capture_key = 0x91;

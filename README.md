@@ -65,6 +65,7 @@ All of these are on by default and can be switched off one by one in `HatinTimeF
 **In game**
 - Faster UnrealScript class lookups and array sorting, which mod menus and the Death Wish map lean on.
 - Reflection probes in mod maps spread their work over several frames, which removes the alternating long and short frames they caused.
+- On screens wider than 16:9, keeps the full height of the picture and widens the sides instead of cropping the top and bottom, in gameplay and cutscenes. Dialogue boxes, subtitles, the corner HUD and the homing attack and hookshot prompts keep their 16:9 size, and the act select screen, the inventory's item picker and the mod level menu line up again. Other menus and full-screen effects are not adjusted yet.
 - XInput controllers can use their own button prompts and binds instead of always the Xbox 360 ones. A file for the Switch 2 Pro Controller under Proton is included, with A to jump and confirm, B to interact and cancel, X to attack and Y to look up. Change its `[Binds]` section to rebind.
 - The Switch button prompts shown in the world cover every button the game has artwork for, whichever one Interact and Attack are on: red for Interact, blue for Attack.
 

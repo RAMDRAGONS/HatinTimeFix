@@ -297,6 +297,9 @@ namespace game
 				sym.xinput_name_lookup_return = enum_device + 0x149;
 			}
 		}
+		sym.calc_scene_view = find_unique(text, "ULocalPlayer::CalcSceneView",
+			"48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 A8 FD FF FF 48 81 EC 98 03 00 00");
+		sym.perspective_matrix = rip_operand(sym.calc_scene_view, 0x68D, { 0xE8 }, 5, "FPerspectiveMatrix constructor");
 		sym.gsys = reinterpret_cast<void**>(rip_operand(sym.localize, 0x61, { 0x48, 0x8B, 0x05 }, 7, "GSys"));
 		{
 			// lea rdx, L"Ambiguous package name: ..."; xor ecx, ecx; call appMsgf

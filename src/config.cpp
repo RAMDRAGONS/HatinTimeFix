@@ -72,6 +72,11 @@ namespace config
 		share_identical_textures = read_bool(ini, L"Textures", L"ShareIdenticalTextures", share_identical_textures);
 		limit_loading_screen_rate = read_bool(ini, L"Engine", L"LimitLoadingScreenRate", limit_loading_screen_rate);
 		spread_cube_captures = read_bool(ini, L"Rendering", L"SpreadCubeCaptures", spread_cube_captures);
+		widen_view = read_bool(ini, L"Ultrawide", L"WidenView", widen_view);
+		widen_cutscenes = read_bool(ini, L"Ultrawide", L"WidenCutscenes", widen_cutscenes);
+		fit_dialogue = read_bool(ini, L"Ultrawide", L"FitDialogue", fit_dialogue);
+		fit_hud = read_bool(ini, L"Ultrawide", L"FitHud", fit_hud);
+		fit_menus = read_bool(ini, L"Ultrawide", L"FitMenus", fit_menus);
 		match_xinput_pads = read_bool(ini, L"Input", L"MatchXInputPads", match_xinput_pads);
 		all_switch_prompts = read_bool(ini, L"Input", L"AllSwitchPrompts", all_switch_prompts);
 		strip_source_art = read_bool(ini, L"Textures", L"StripSourceArt", strip_source_art);

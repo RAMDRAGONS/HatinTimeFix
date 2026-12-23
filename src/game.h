@@ -97,6 +97,11 @@ namespace game
 	// to find one mod.
 	using ModInfoForClassFn = uint32_t (*)(const void* mod_class, uint8_t* info);
 	using ModInfoForObjectFn = uint8_t* (*)(uint8_t* out, const void* object);
+	// HatControllerSetup lookups in the loaded Config\Gamepads files: by the pad's DirectInput
+	// product GUID, 0x14095D460, and by file name, 0x14095D5B0. The name is passed by value, so
+	// the callee frees it.
+	using FindSetupByGuidFn = void* (*)(void* setups, const void* guid);
+	using FindSetupByNameFn = void* (*)(void* setups, ue3::FString* name);
 	using FullPathFn = ue3::FString* (*)(ue3::FString* out, const ue3::FString* in); // appConvertRelativePathToFull, 0x1401119E0
 	using NameToStringFn = ue3::FString* (*)(const void* name, ue3::FString* out);  // FName::ToString, 0x140135020
 
@@ -212,6 +217,12 @@ namespace game
 		uintptr_t exec_get_mod_list_assign_return = 0; // after execGetModList's copy into the script result
 		uintptr_t exec_get_mod_list = 0;
 		uintptr_t load_localized = 0;
+		uintptr_t find_setup_by_guid = 0;
+		uintptr_t find_setup_by_name = 0;
+		// The DirectInput device enumeration callback, 0x140A4DC70, looks an XInput pad up by GUID,
+		// drops the result and then asks for Xbox360.ini by name. Return addresses of both calls.
+		uintptr_t xinput_guid_lookup_return = 0;
+		uintptr_t xinput_name_lookup_return = 0;
 		void** gsys = nullptr;                        // USystem*, 0x14113F5B0
 		const uint32_t* crc_table = nullptr;          // GCRCTable, filled during appInit, 0x14116D830
 		uintptr_t exec_sort = 0;                      // UObject::execSort, dynamic array Sort(), 0x1400BE6F0

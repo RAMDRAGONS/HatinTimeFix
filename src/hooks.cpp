@@ -4,6 +4,7 @@
 #include "alloctrack.h"
 #include "census.h"
 #include "config.h"
+#include "gamepad.h"
 #include "log.h"
 #include "locfiles.h"
 #include "memcrc.h"
@@ -323,6 +324,29 @@ namespace hooks
 		{
 			cubecapture::Scope scope(probe);
 			original::capture_scene_cube(probe, view_family);
+		}
+
+		thread_local void* xinput_pad_match = nullptr;
+
+		void* detour_find_setup_by_guid(void* setups, const void* guid)
+		{
+			void* found = original::find_setup_by_guid(setups, guid);
+			if (reinterpret_cast<uintptr_t>(__builtin_return_address(0)) == game::sym.xinput_guid_lookup_return)
+			{
+				xinput_pad_match = found;
+			}
+			return found;
+		}
+
+		void* detour_find_setup_by_name(void* setups, ue3::FString* name)
+		{
+			void* found = original::find_setup_by_name(setups, name);
+			if (reinterpret_cast<uintptr_t>(__builtin_return_address(0)) == game::sym.xinput_name_lookup_return)
+			{
+				found = gamepad::choose_setup(xinput_pad_match, found);
+				xinput_pad_match = nullptr;
+			}
+			return found;
 		}
 
 		void detour_load_bulk_data(uint8_t* bulk, void* dest)
@@ -836,6 +860,11 @@ namespace hooks
 				"FSceneCaptureProbeCube::CaptureScene"))
 		{
 			cubecapture::install(s.capture_scene_cube);
+		}
+		if (config::match_xinput_pads && s.xinput_name_lookup_return != 0
+			&& create(s.find_setup_by_guid, reinterpret_cast<void*>(&detour_find_setup_by_guid), original::find_setup_by_guid, "controller setup by GUID"))
+		{
+			create(s.find_setup_by_name, reinterpret_cast<void*>(&detour_find_setup_by_name), original::find_setup_by_name, "controller setup by name");
 		}
 		config::trace_mod_use = config::trace_mod_use && mod_list;
 		if (config::trace_mod_use)

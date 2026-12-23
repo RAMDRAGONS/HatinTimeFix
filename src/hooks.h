@@ -60,5 +60,7 @@ namespace hooks
 		inline game::SerializeShaderRefFn serialize_shader_ref = nullptr;
 		inline game::LoadLocalizedFn load_localized = nullptr;
 		inline game::ModInfoForObjectFn mod_info_for_object = nullptr;
+		inline game::FindSetupByGuidFn find_setup_by_guid = nullptr;
+		inline game::FindSetupByNameFn find_setup_by_name = nullptr;
 	}
 }

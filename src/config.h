@@ -36,6 +36,7 @@ namespace config
 	inline bool load_mod_sounds_on_demand = true;
 	inline bool limit_loading_screen_rate = true;
 	inline bool spread_cube_captures = true;
+	inline bool match_xinput_pads = true;
 	inline int capture_key = 0x91;
 	inline bool trace_mod_use = false;
 	inline bool suppress_ambiguous_package_dialog = true;

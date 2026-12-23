@@ -282,6 +282,19 @@ namespace game
 			"4C 89 4C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 F1 48 81 EC");
 		sym.load_localized = find_unique(text, "LoadLocalized package",
 			"40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 98 F7 FF FF 48 81 EC");
+		{
+			const uintptr_t enum_device = find_unique(text, "DirectInput device enumeration callback",
+				"48 8B C4 55 41 56 41 57 48 8D 68 A1 48 81 EC A0 00 00 00 48 C7 45 07 FE FF FF FF");
+			sym.find_setup_by_guid = rip_operand(enum_device, 0xE9, { 0xE8 }, 5, "controller setup by GUID");
+			sym.find_setup_by_name = rip_operand(enum_device, 0x144, { 0xE8 }, 5, "controller setup by name");
+			// lea rdx, L"Xbox360.ini"
+			const uintptr_t name = rip_operand(enum_device, 0x12A, { 0x48, 0x8D, 0x15 }, 7, "default XInput gamepad file");
+			if (sym.find_setup_by_guid != 0 && sym.find_setup_by_name != 0 && name != 0 && wcscmp(reinterpret_cast<const wchar_t*>(name), L"Xbox360.ini") == 0)
+			{
+				sym.xinput_guid_lookup_return = enum_device + 0xEE;
+				sym.xinput_name_lookup_return = enum_device + 0x149;
+			}
+		}
 		sym.gsys = reinterpret_cast<void**>(rip_operand(sym.localize, 0x61, { 0x48, 0x8B, 0x05 }, 7, "GSys"));
 		{
 			// lea rdx, L"Ambiguous package name: ..."; xor ecx, ecx; call appMsgf

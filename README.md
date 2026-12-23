@@ -2,7 +2,7 @@
 
 A mod for the 64-bit PC version of A Hat in Time that makes the game start, load and run better with large Steam Workshop mod collections.
 
-It is a single `dinput8.dll` placed next to the game's executable, plus a settings file. It does not change any game or mod files.
+It is a single `dinput8.dll` placed next to the game's executable, plus a settings file. It adds one controller file to the game and does not change any existing game or mod files.
 
 > [!IMPORTANT]
 > There are no prebuilt downloads yet. To use it you build the DLL yourself (see [Building](#building)).
@@ -31,9 +31,10 @@ The mod finds the game code it changes by searching for it when the game starts.
 2. Open the game folder: in Steam, right-click A Hat in Time, then **Manage > Browse local files**.
 3. Copy `dinput8.dll` and `HatinTimeFix.ini` into `Binaries/Win64`, next to `HatinTimeGame.exe`.
 4. **Linux/Proton only** (Windows users skip this): in the game's Steam properties, set the launch options to `WINEDLLOVERRIDES="dinput8=n,b" %command%`.
-5. Start the game. A `HatinTimeFix.log` file appears next to `HatinTimeGame.exe`; its first line starting with `HatinTimeFix:` means the mod loaded.
+5. Optional, for button prompts of a Switch 2 Pro Controller: copy `mod/Gamepads/SwitchPro2_XInput.ini` into `HatinTimeGame/Config/Gamepads`.
+6. Start the game. A `HatinTimeFix.log` file appears next to `HatinTimeGame.exe`; its first line starting with `HatinTimeFix:` means the mod loaded.
 
-To uninstall, delete `dinput8.dll` from `Binaries/Win64`.
+To uninstall, delete `dinput8.dll` from `Binaries/Win64`, and `SwitchPro2_XInput.ini` from `HatinTimeGame/Config/Gamepads` if you copied it.
 
 ### Optional: replacement memory allocator
 
@@ -64,6 +65,7 @@ All of these are on by default and can be switched off one by one in `HatinTimeF
 **In game**
 - Faster UnrealScript class lookups and array sorting, which mod menus and the Death Wish map lean on.
 - Reflection probes in mod maps spread their work over several frames, which removes the alternating long and short frames they caused.
+- XInput controllers can use their own button prompts and binds instead of always the Xbox 360 ones. A file for the Switch 2 Pro Controller under Proton is included, with A to jump and confirm, B to interact and cancel, X to attack and Y to look up. Change its `[Binds]` section to rebind.
 
 On one test setup with about 840 installed mods, texture streaming and sounds on demand together lowered peak memory during startup from 20.4 GB to 15.4 GB and mod texture video memory from about 6.5 GB to about 2.5 GB. Results depend on your mods and hardware.
 
@@ -124,7 +126,7 @@ You need `x86_64-w64-mingw32-gcc`/`g++` (mingw-w64), CMake 3.20 or newer, and gi
    ```sh
    cmake --install build --prefix "/path/to/steamapps/common/HatinTime/Binaries/Win64"
    ```
-   This copies `dinput8.dll` and `HatinTimeFix.ini`. Add `--component allocator` to install the replacement `tbbmalloc.dll` instead; back up the original first.
+   This copies `dinput8.dll` and `HatinTimeFix.ini`, and `SwitchPro2_XInput.ini` into `HatinTimeGame/Config/Gamepads`. Add `--component allocator` to install the replacement `tbbmalloc.dll` instead; back up the original first.
 
 `tools/check_sigs.py` checks that the code patterns in `src/game.cpp` still match a given game executable, which helps after a game update:
 

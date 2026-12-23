@@ -2,6 +2,7 @@
 #include "config.h"
 #include "crashlog.h"
 #include "game.h"
+#include "gamepad.h"
 #include "hooks.h"
 #include "log.h"
 #include "objhash.h"
@@ -51,6 +52,7 @@ namespace
 		}
 		logx::open(dir + L"\\HatinTimeFix.log");
 		preload::set_manifest_path(dir + L"\\HatinTimeFix.loadorder");
+		gamepad::set_config_dir(dir + L"\\..\\..\\HatinTimeGame\\Config\\Gamepads\\");
 		usetrace::set_output_path(dir + L"\\HatinTimeFix.used.tsv");
 		started = true;
 		logx::write("HatinTimeFix: profile=%d log_every_package=%d sample_startup=%d preload_window_mb=%d fast_lookup=%d skip_disabled=%d census=%d track_allocations=%d allocator_collect=%d strip_source_art=%d",

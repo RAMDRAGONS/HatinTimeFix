@@ -72,6 +72,7 @@ namespace config
 		share_identical_textures = read_bool(ini, L"Textures", L"ShareIdenticalTextures", share_identical_textures);
 		limit_loading_screen_rate = read_bool(ini, L"Engine", L"LimitLoadingScreenRate", limit_loading_screen_rate);
 		spread_cube_captures = read_bool(ini, L"Rendering", L"SpreadCubeCaptures", spread_cube_captures);
+		match_xinput_pads = read_bool(ini, L"Input", L"MatchXInputPads", match_xinput_pads);
 		strip_source_art = read_bool(ini, L"Textures", L"StripSourceArt", strip_source_art);
 		census = read_bool(ini, L"Census", L"Enabled", census);
 		track_allocations = read_bool(ini, L"Census", L"TrackAllocations", track_allocations);

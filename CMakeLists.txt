@@ -48,6 +48,7 @@ add_library(dinput8 SHARED
 	src/texshare.cpp
 	src/texstream.cpp
 	src/cubecapture.cpp
+	src/gamepad.cpp
 	src/scriptcall.cpp
 	src/usetrace.cpp
 	src/dinput8.def
@@ -63,6 +64,7 @@ target_link_options(dinput8 PRIVATE -static -static-libgcc -static-libstdc++)
 # next to HatinTimeGame.exe.
 install(TARGETS dinput8 RUNTIME DESTINATION .)
 install(FILES mod/HatinTimeFix.ini DESTINATION .)
+install(FILES mod/Gamepads/SwitchPro2_XInput.ini DESTINATION ../../HatinTimeGame/Config/Gamepads)
 
 # tbbmalloc.dll replacement: the game's GMalloc calls TBB 3.0's scalable_* functions, which
 # this serves from mimalloc. Opt-in: `cmake --install build --component allocator` puts it

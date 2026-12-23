@@ -62,6 +62,12 @@ namespace config
 		occlusion_thickness = std::clamp(read_float(ini, L"AmbientOcclusion", L"Thickness", 20.0f), 0.0f, 100000.0f);
 		occlusion_in_all_levels = read_bool(ini, L"AmbientOcclusion", L"AllLevels", false);
 		occlusion_debug = read_bool(ini, L"AmbientOcclusion", L"Debug", false);
+		bounce_light = read_bool(ini, L"BounceLight", L"Enabled", false);
+		bounce_strength = std::clamp(read_float(ini, L"BounceLight", L"Strength", 1.0f), 0.0f, 10.0f);
+		bounce_distance = std::clamp(read_float(ini, L"BounceLight", L"Distance", 150.0f), 1.0f, 10000.0f);
+		bounce_directions = std::clamp(read_int(ini, L"BounceLight", L"Directions", 0), 0, 9);
+		bounce_steps = std::clamp(read_int(ini, L"BounceLight", L"Steps", 0), 0, 8);
+		bounce_debug = read_bool(ini, L"BounceLight", L"Debug", false);
 	}
 
 	void reload_effects()

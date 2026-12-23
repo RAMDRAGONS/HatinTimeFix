@@ -67,6 +67,7 @@ All of these are on by default and can be switched off one by one in `HatinTimeF
 - Reflection probes in mod maps spread their work over several frames, which removes the alternating long and short frames they caused.
 - Brings back the screen-space reflections that a few experimental builds had in November 2026: shiny surfaces mirror what is on screen. It applies to every material that uses the game's cube map reflections, in mods too, so some places reflect that never did in those builds.
 - Replaces the game's ambient occlusion, the soft shadows in corners and where things touch, with a more accurate version without grain or dark outlines. It is also faster at the High setting. Some levels, Mafia Town and Alpine Skyline among them, have ambient occlusion turned off by the game; an option turns it on there too.
+- Optional bounce light, off by default: colors spread from lit surfaces to what is next to them, so a red wall tints the floor in front of it.
 - On screens wider than 16:9, keeps the full height of the picture and widens the sides instead of cropping the top and bottom, in gameplay and cutscenes. Dialogue boxes, subtitles, the corner HUD and the homing attack and hookshot prompts keep their 16:9 size, and the act select screen, the inventory's item picker and the mod level menu line up again. Other menus and full-screen effects are not adjusted yet.
 - XInput controllers can use their own button prompts and binds instead of always the Xbox 360 ones. A file for the Switch 2 Pro Controller under Proton is included, with A to jump and confirm, B to interact and cancel, X to attack and Y to look up. Change its `[Binds]` section to rebind.
 - The Switch button prompts shown in the world cover every button the game has artwork for, whichever one Interact and Attack are on: red for Interact, blue for Attack.
@@ -88,6 +89,7 @@ Settings people most often change:
 | `[Reflections] Rays`, `Steps` | Heavier reflections for fast GPUs. `0` (default) uses what the quality level has. |
 | `[AmbientOcclusion] Method` | `0` the game's own, `1` XeGTAO (default), `2` GT-VBAO, which handles fences and other thin things better at about 1.3 times the cost. Can be changed while the game runs. |
 | `[AmbientOcclusion] AllLevels` | Off by default. Turns ambient occlusion on in levels that disable it. |
+| `[BounceLight] Enabled` | Off by default. Adds light that surfaces pass on to each other, which changes the look of the game. Needs the game's Ambient Occlusion setting to be on. Can be changed while the game runs. |
 | `[Profile] CaptureKey` | A key that records a performance profile into the log. `0` (default) turns it off. |
 
 The `[Profile]` and `[Census]` sections are diagnostics for finding slow spots. They write detailed timings to the log and some of them slow the game down, so leave them off unless you are investigating a problem.

@@ -49,6 +49,12 @@ namespace config
 	inline float occlusion_thickness = 20.0f;
 	inline bool occlusion_in_all_levels = false;
 	inline bool occlusion_debug = false;
+	inline bool bounce_light = false;
+	inline float bounce_strength = 1.0f;
+	inline float bounce_distance = 150.0f;
+	inline int bounce_directions = 0;     // 0: by the game's quality setting
+	inline int bounce_steps = 0;
+	inline bool bounce_debug = false;
 	inline bool widen_view = true;
 	inline bool widen_cutscenes = true;
 	inline bool fit_dialogue = true;
@@ -73,7 +79,7 @@ namespace config
 
 	void load(const std::wstring& ini);
 
-	// Rereads the reflection and ambient occlusion settings when the file changed, at most once
-	// a second.
+	// Rereads the reflection, ambient occlusion and bounce light settings when the file changed,
+	// at most once a second.
 	void reload_effects();
 }

@@ -8,8 +8,8 @@ struct IDirect3D9Ex;
 struct IDirect3DDevice9;
 
 // Ambient occlusion in place of the game's own: XeGTAO at full resolution, reading the depth
-// buffer itself instead of the 16-bit depth kept next to the scene's color. Rendering thread
-// only.
+// buffer itself instead of the 16-bit depth kept next to the scene's color. Also adds bounce
+// light, which is found in the same way. Rendering thread only.
 namespace occlusion
 {
 	// FAmbientOcclusionSceneProxy field: float, the darkest result. 1 is no occlusion at all.

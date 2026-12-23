@@ -37,11 +37,13 @@ namespace occlusion
 		constexpr size_t slot_create_device = 16;
 		constexpr size_t slot_create_device_ex = 20;
 
-		constexpr struct
+		struct Samples
 		{
 			int directions;
 			int steps;
-		} level_defaults[] = { { 3, 4 }, { 2, 3 }, { 2, 2 } };
+		};
+		constexpr Samples level_defaults[] = { { 3, 4 }, { 2, 3 }, { 2, 2 } };
+		constexpr Samples bounce_defaults[] = { { 2, 8 }, { 2, 6 }, { 1, 6 } };
 
 		constexpr D3DFORMAT depth_texture_format = static_cast<D3DFORMAT>(MAKEFOURCC('I', 'N', 'T', 'Z'));
 		constexpr int depth_levels = 5;
@@ -49,6 +51,13 @@ namespace occlusion
 		// The share of the radius over which occlusion fades out.
 		constexpr float falloff_range = 0.615f;
 		constexpr float base_power = 2.2f;
+
+		// The farthest bounce light is looked for, in half size pixels per pixel of the view's height.
+		constexpr float bounce_reach = 0.125f;
+
+		// How thick things are taken to be, as a share of the distance. Thinner leaves gaps between
+		// the samples on a wall.
+		constexpr float bounce_thickness = 0.5f;
 
 		// XeGTAO, and the same with occluders of limited thickness.
 		constexpr int methods = 2;
@@ -60,7 +69,11 @@ namespace occlusion
 			std::vector<uint32_t> downsample;
 			std::vector<uint32_t> occlusion[methods][2]; // from either depth
 			std::vector<uint32_t> blur;
-			std::vector<uint32_t> apply;
+			std::vector<uint32_t> apply[2]; // with bounce light in the second
+			std::vector<uint32_t> radiance;
+			std::vector<uint32_t> bounce;
+			std::vector<uint32_t> bounce_blur;
+			std::vector<uint32_t> bounce_debug;
 		};
 
 		Prepared prepared;
@@ -87,47 +100,61 @@ namespace occlusion
 		// Size dependent, in video memory: released before every Reset.
 		UINT width = 0;
 		UINT height = 0;
-		Target color_copy; // only when the depth buffer cannot be read
+		Target color_copy; // only for bounce light, or when the depth buffer cannot be read
 		Target depth;      // all levels
 		Target coarse_depth[depth_levels - 1];
 		Target term;
 		Target blurred;
+		Target radiance;   // these two only for bounce light, at half size
+		Target bounced[2];
 
 		screenpass::Painter painter;
 		IDirect3DPixelShader9* depth_shader[2] {};
 		IDirect3DPixelShader9* downsample_shader = nullptr;
 		IDirect3DPixelShader9* occlusion_shader[methods][2] {};
 		IDirect3DPixelShader9* blur_shader = nullptr;
-		IDirect3DPixelShader9* apply_shader = nullptr;
+		IDirect3DPixelShader9* apply_shader[2] {};
+		IDirect3DPixelShader9* radiance_shader = nullptr;
+		IDirect3DPixelShader9* bounce_shader = nullptr;
+		IDirect3DPixelShader9* bounce_blur_shader = nullptr;
+		IDirect3DPixelShader9* bounce_debug_shader = nullptr;
 
 		DWORD WINAPI prepare(void*)
 		{
-			const auto compile = [](const char* function, const char* hardware_depth, const char* thickness_aware, std::vector<uint32_t>& out) {
+			const auto compile = [](const char* function, const char* hardware_depth, const char* thickness_aware, std::vector<uint32_t>& out, const char* bounce_light = "0") {
 				return screenpass::compile("ambient occlusion", occlusionshaders::source, function, "ps_3_0",
-					{ { "HARDWARE_DEPTH", hardware_depth }, { "THICKNESS_AWARE", thickness_aware } }, out);
+					{ { "HARDWARE_DEPTH", hardware_depth }, { "THICKNESS_AWARE", thickness_aware }, { "BOUNCE_LIGHT", bounce_light } }, out);
 			};
 			const bool ok = screenpass::compile_vertex("ambient occlusion", prepared.vertex) && compile("DepthPixel", "0", "0", prepared.depth[0])
 				&& compile("DepthPixel", "1", "0", prepared.depth[1]) && compile("DownsamplePixel", "1", "0", prepared.downsample)
 				&& compile("OcclusionPixel", "0", "0", prepared.occlusion[0][0]) && compile("OcclusionPixel", "1", "0", prepared.occlusion[0][1])
 				&& compile("OcclusionPixel", "0", "1", prepared.occlusion[1][0]) && compile("OcclusionPixel", "1", "1", prepared.occlusion[1][1])
-				&& compile("BlurPixel", "1", "0", prepared.blur) && compile("ApplyPixel", "1", "0", prepared.apply);
+				&& compile("BlurPixel", "1", "0", prepared.blur) && compile("ApplyPixel", "1", "0", prepared.apply[0])
+				&& compile("ApplyPixel", "1", "0", prepared.apply[1], "1") && compile("RadiancePixel", "1", "0", prepared.radiance)
+				&& compile("BouncePixel", "1", "0", prepared.bounce) && compile("BounceBlurPixel", "1", "0", prepared.bounce_blur)
+				&& compile("BounceDebugPixel", "1", "0", prepared.bounce_debug);
 			prepared_ready.store(ok, std::memory_order_release);
 			return 0;
+		}
+
+		void destroy_sized()
+		{
+			for (Target* target : { &color_copy, &depth, &term, &blurred, &radiance, &bounced[0], &bounced[1] })
+			{
+				target->destroy();
+			}
+			for (Target& level : coarse_depth)
+			{
+				level.destroy();
+			}
+			painter.destroy_saved_state();
 		}
 
 		void release_targets()
 		{
 			release(scene_color);
 			release(scene_depth);
-			color_copy.destroy();
-			depth.destroy();
-			for (Target& level : coarse_depth)
-			{
-				level.destroy();
-			}
-			term.destroy();
-			blurred.destroy();
-			painter.destroy_saved_state();
+			destroy_sized();
 			width = 0;
 			height = 0;
 		}
@@ -139,6 +166,7 @@ namespace occlusion
 			for (int i = 0; i < 2; ++i)
 			{
 				release(depth_shader[i]);
+				release(apply_shader[i]);
 				for (auto& method : occlusion_shader)
 				{
 					release(method[i]);
@@ -146,14 +174,17 @@ namespace occlusion
 			}
 			release(downsample_shader);
 			release(blur_shader);
-			release(apply_shader);
+			release(radiance_shader);
+			release(bounce_shader);
+			release(bounce_blur_shader);
+			release(bounce_debug_shader);
 			device = nullptr;
 			failed = false;
 		}
 
 		bool create_shaders()
 		{
-			if (apply_shader != nullptr)
+			if (apply_shader[0] != nullptr)
 			{
 				return true;
 			}
@@ -163,23 +194,16 @@ namespace occlusion
 			bool ok = painter.create(device, prepared.vertex) && create(prepared.downsample, downsample_shader);
 			for (int i = 0; ok && i < 2; ++i)
 			{
-				ok = create(prepared.depth[i], depth_shader[i]) && create(prepared.occlusion[0][i], occlusion_shader[0][i])
+				ok = create(prepared.apply[i], apply_shader[i]) && create(prepared.depth[i], depth_shader[i]) && create(prepared.occlusion[0][i], occlusion_shader[0][i])
 					&& create(prepared.occlusion[1][i], occlusion_shader[1][i]);
 			}
-			return ok && create(prepared.blur, blur_shader) && create(prepared.apply, apply_shader);
+			return ok && create(prepared.blur, blur_shader) && create(prepared.radiance, radiance_shader) && create(prepared.bounce, bounce_shader)
+				&& create(prepared.bounce_blur, bounce_blur_shader) && create(prepared.bounce_debug, bounce_debug_shader);
 		}
 
 		bool create_targets(UINT new_width, UINT new_height)
 		{
-			color_copy.destroy();
-			depth.destroy();
-			for (Target& level : coarse_depth)
-			{
-				level.destroy();
-			}
-			term.destroy();
-			blurred.destroy();
-			painter.destroy_saved_state();
+			destroy_sized();
 			width = new_width;
 			height = new_height;
 			bool ok = depth.create(device, width, height, D3DFMT_R32F, depth_levels) && term.create(device, width, height, D3DFMT_G16R16F)
@@ -263,34 +287,59 @@ namespace occlusion
 			return result;
 		}
 
+		void set_sampling_constants(const uint8_t* view, UINT pass_width, UINT pass_height, float radius)
+		{
+			const float w = static_cast<float>(pass_width);
+			const float h = static_cast<float>(pass_height);
+			float scale_bias[4];
+			std::memcpy(scale_bias, view + view_position_scale_bias, sizeof(scale_bias));
+			const float scale[2] = { inverse_projection_scale(view, 0) / scale_bias[0], inverse_projection_scale(view, 1) / scale_bias[1] };
+			const float falloff = falloff_range * radius;
+			const float constants[2][4] = {
+				{ w, h, 1.0f / w, 1.0f / h },
+				{ scale[0], scale[1], -scale_bias[3] * scale[0], -scale_bias[2] * scale[1] },
+			};
+			const float radius_params[4] = { radius, -1.0f / falloff, radius / falloff, std::fabs(scale[0]) / w };
+			device->SetPixelShaderConstantF(0, constants[0], 2);
+			device->SetPixelShaderConstantF(4, radius_params, 1);
+		}
+
+		float occlusion_distance(const uint8_t* proxy)
+		{
+			return std::max(read<float>(proxy, proxy_radius) * config::occlusion_radius, 0.001f);
+		}
+
 		void set_constants(const uint8_t* proxy, const uint8_t* view, const int32_t (&rect)[4], int directions, int steps)
 		{
 			const float w = static_cast<float>(width);
 			const float h = static_cast<float>(height);
-			float scale_bias[4];
-			std::memcpy(scale_bias, view + view_position_scale_bias, sizeof(scale_bias));
-			const float scale[2] = { inverse_projection_scale(view, 0) / scale_bias[0], inverse_projection_scale(view, 1) / scale_bias[1] };
-			const float radius = std::max(read<float>(proxy, proxy_radius) * config::occlusion_radius, 0.001f);
-			const float falloff = falloff_range * radius;
-			float constants[7][4] = {
-				{ w, h, 1.0f / w, 1.0f / h },
-				{ scale[0], scale[1], -scale_bias[3] * scale[0], -scale_bias[2] * scale[1] },
-				{},
-				{ (static_cast<float>(rect[0]) + 0.5f) / w, (static_cast<float>(rect[1]) + 0.5f) / h, (static_cast<float>(rect[0] + rect[2]) - 0.5f) / w,
-					(static_cast<float>(rect[1] + rect[3]) - 0.5f) / h },
-				{ radius, -1.0f / falloff, radius / falloff, std::fabs(scale[0]) / w },
-				{ static_cast<float>(directions), static_cast<float>(steps), base_power * config::occlusion_strength,
-					config::occlusion_thickness },
-				{},
-			};
-			std::memcpy(constants[2], view + view_depth_encoding, sizeof(constants[2]));
+			set_sampling_constants(view, width, height, occlusion_distance(proxy));
+			const float bounds[4] = { (static_cast<float>(rect[0]) + 0.5f) / w, (static_cast<float>(rect[1]) + 0.5f) / h,
+				(static_cast<float>(rect[0] + rect[2]) - 0.5f) / w, (static_cast<float>(rect[1] + rect[3]) - 0.5f) / h };
+			const float samples[4] = { static_cast<float>(directions), static_cast<float>(steps), base_power * config::occlusion_strength, config::occlusion_thickness };
 			// Black shows the occlusion itself.
+			float apply[4] {};
 			if (!config::occlusion_debug)
 			{
-				std::memcpy(constants[6], proxy + proxy_color, 3 * sizeof(float));
+				std::memcpy(apply, proxy + proxy_color, 3 * sizeof(float));
 			}
-			constants[6][3] = read<float>(proxy, proxy_minimum);
-			device->SetPixelShaderConstantF(0, constants[0], 7);
+			apply[3] = read<float>(proxy, proxy_minimum);
+			device->SetPixelShaderConstantF(2, reinterpret_cast<const float*>(view + view_depth_encoding), 1);
+			device->SetPixelShaderConstantF(3, bounds, 1);
+			device->SetPixelShaderConstantF(5, samples, 1);
+			device->SetPixelShaderConstantF(6, apply, 1);
+		}
+
+		// The part of a level of half, quarter and so on size that a view covers.
+		void draw_level(IDirect3DSurface9* target, const int32_t (&rect)[4], int level)
+		{
+			D3DSURFACE_DESC desc {};
+			target->GetDesc(&desc);
+			const int32_t left = rect[0] >> level;
+			const int32_t top = rect[1] >> level;
+			const int32_t part[4] = { left, top, std::max(std::min((rect[0] + rect[2]) >> level, static_cast<int32_t>(desc.Width)) - left, 1),
+				std::max(std::min((rect[1] + rect[3]) >> level, static_cast<int32_t>(desc.Height)) - top, 1) };
+			painter.draw(target, part);
 		}
 
 		void draw_depth_levels(const int32_t (&rect)[4])
@@ -301,17 +350,11 @@ namespace occlusion
 				const Target& source = level == 1 ? depth : coarse_depth[level - 2];
 				const Target& target = coarse_depth[level - 1];
 				D3DSURFACE_DESC from {};
-				D3DSURFACE_DESC to {};
 				source.surface->GetDesc(&from);
-				target.surface->GetDesc(&to);
 				const float size[4] = { 1.0f / static_cast<float>(from.Width), 1.0f / static_cast<float>(from.Height), 0.0f, 0.0f };
 				device->SetPixelShaderConstantF(7, size, 1);
 				device->SetTexture(0, source.texture);
-				const int32_t left = rect[0] >> level;
-				const int32_t top = rect[1] >> level;
-				const int32_t part[4] = { left, top, std::max(std::min((rect[0] + rect[2]) >> level, static_cast<int32_t>(to.Width)) - left, 1),
-					std::max(std::min((rect[1] + rect[3]) >> level, static_cast<int32_t>(to.Height)) - top, 1) };
-				painter.draw(target.surface, part);
+				draw_level(target.surface, rect, level);
 			}
 			// A level cannot be drawn while another one of the same texture is read.
 			for (int level = 1; level < depth_levels; ++level)
@@ -323,6 +366,59 @@ namespace occlusion
 					surface->Release();
 				}
 			}
+		}
+
+		bool create_bounce_targets()
+		{
+			const UINT w = std::max(width / 2, 1u);
+			const UINT h = std::max(height / 2, 1u);
+			return bounced[1].texture != nullptr
+				|| (radiance.create(device, w, h, D3DFMT_A16B16G16R16F) && bounced[0].create(device, w, h, D3DFMT_A16B16G16R16F)
+					&& bounced[1].create(device, w, h, D3DFMT_A16B16G16R16F));
+		}
+
+		// Leaves the light at half size on sampler 4. Expects the depth levels on sampler 1.
+		void draw_bounce_light(const uint8_t* proxy, const uint8_t* view, const int32_t (&rect)[4])
+		{
+			const UINT w = std::max(width / 2, 1u);
+			const UINT h = std::max(height / 2, 1u);
+			const float texel[2] = { 1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h) };
+			set_sampling_constants(view, w, h, config::bounce_distance);
+			const float bounce[4] = { texel[0], texel[1], config::bounce_strength, static_cast<float>(rect[3]) * bounce_reach };
+			device->SetPixelShaderConstantF(8, bounce, 1);
+			const Samples& defaults = bounce_defaults[std::clamp(read<int32_t>(proxy, proxy_quality), 0, 2)];
+			const float samples[4] = { static_cast<float>(config::bounce_directions != 0 ? config::bounce_directions : defaults.directions),
+				static_cast<float>(config::bounce_steps != 0 ? config::bounce_steps : defaults.steps), 0.0f, config::bounce_distance * bounce_thickness };
+			device->SetPixelShaderConstantF(5, samples, 1);
+			const float source[4] = { 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height), 0.0f, 0.0f };
+			device->SetPixelShaderConstantF(7, source, 1);
+			device->SetTexture(0, color_copy.texture);
+			device->SetTexture(3, nullptr);
+			device->SetTexture(4, nullptr);
+			device->SetPixelShader(radiance_shader);
+			draw_level(radiance.surface, rect, 1);
+
+			device->SetTexture(3, radiance.texture);
+			device->SetPixelShader(bounce_shader);
+			draw_level(bounced[0].surface, rect, 1);
+
+			device->SetPixelShader(bounce_blur_shader);
+			// The first round evens out the 4x4 pattern of the samples, the wider one what is left.
+			for (const float stride : { 1.0f, 3.0f })
+			{
+				for (int pass = 0; pass < 2; ++pass)
+				{
+					const float along[4] = { 0.0f, 0.0f, pass == 0 ? texel[0] * stride : 0.0f, pass == 0 ? 0.0f : texel[1] * stride };
+					device->SetPixelShaderConstantF(7, along, 1);
+					// Unbound first: a texture cannot be read and drawn to at once.
+					device->SetTexture(4, nullptr);
+					device->SetRenderTarget(0, bounced[1 - pass].surface);
+					device->SetTexture(4, bounced[pass].texture);
+					draw_level(bounced[1 - pass].surface, rect, 1);
+				}
+			}
+			device->SetTexture(4, bounced[0].texture);
+			set_sampling_constants(view, width, height, occlusion_distance(proxy));
 		}
 
 		void log_settings(int method, bool hardware_depth, int directions, int steps)
@@ -433,7 +529,7 @@ namespace occlusion
 		}
 		IDirect3DTexture9* depth_buffer = depth_buffer_texture(desc);
 		if (!create_shaders() || ((desc.Width != width || desc.Height != height) && !create_targets(desc.Width, desc.Height))
-			|| (depth_buffer == nullptr && !copy_scene_color(desc.Format)))
+			|| ((depth_buffer == nullptr || config::bounce_light) && !copy_scene_color(desc.Format)) || (config::bounce_light && !create_bounce_targets()))
 		{
 			logx::write("ambient occlusion: could not create the Direct3D resources; the game's own is used");
 			release(depth_buffer);
@@ -467,12 +563,20 @@ namespace occlusion
 		device->SetPixelShader(blur_shader);
 		painter.draw(blurred.surface, rect);
 
+		const bool bounce = config::bounce_light && !config::occlusion_debug;
+		const bool bounce_alone = bounce && config::bounce_debug;
+		const bool replace = config::occlusion_debug || bounce_alone;
+		if (bounce)
+		{
+			draw_bounce_light(proxy, view, rect);
+			device->SetTexture(0, color_copy.texture);
+		}
 		device->SetTexture(2, blurred.texture);
-		device->SetPixelShader(apply_shader);
+		device->SetPixelShader(bounce_alone ? bounce_debug_shader : apply_shader[bounce]);
 		device->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
 		device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-		device->SetRenderState(D3DRS_SRCBLEND, config::occlusion_debug ? D3DBLEND_ONE : D3DBLEND_ZERO);
-		device->SetRenderState(D3DRS_DESTBLEND, config::occlusion_debug ? D3DBLEND_ZERO : D3DBLEND_SRCCOLOR);
+		device->SetRenderState(D3DRS_SRCBLEND, replace ? D3DBLEND_ONE : D3DBLEND_ZERO);
+		device->SetRenderState(D3DRS_DESTBLEND, replace ? D3DBLEND_ZERO : D3DBLEND_SRCCOLOR);
 		painter.draw(scene_color, rect);
 		painter.end();
 		release(depth_buffer);

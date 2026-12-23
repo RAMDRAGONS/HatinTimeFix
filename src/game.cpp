@@ -317,6 +317,20 @@ namespace game
 				sym.render_base_pass = 0;
 			}
 		}
+		{
+			const uintptr_t render = find_unique(text, "FAmbientOcclusionSceneProxy::Render", "40 53 55 56 57 48 81 EC 88 00 00 00 49 8B 01 48 8B FA 49 8B D9");
+			sym.occlusion_switches.mobile = reinterpret_cast<const int32_t*>(rip_operand(render, 0x37, { 0x39, 0x05 }, 6, "mobile emulation flag"));
+			sym.occlusion_switches.effect = reinterpret_cast<const int32_t*>(rip_operand(render, 0x4B, { 0x39, 0x05 }, 6, "ambient occlusion effect flag"));
+			sym.occlusion_switches.setting = reinterpret_cast<const int32_t*>(rip_operand(render, 0x57, { 0x39, 0x05 }, 6, "ambient occlusion setting"));
+			// test byte ptr [r9+5ACh], 1
+			if (sym.occlusion_switches.mobile != nullptr && sym.occlusion_switches.effect != nullptr && sym.occlusion_switches.setting != nullptr
+				&& sigscan::bytes_at(render + 0x63, { 0x41, 0xF6, 0x81, 0xAC, 0x05, 0x00, 0x00, 0x01 }))
+			{
+				sym.render_occlusion = render;
+			}
+			sym.create_occlusion_proxy = find_unique(text, "UAmbientOcclusionEffect::CreateSceneProxy",
+				"40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 8B DA 48 8B F9 48 85 D2 74 ? F6 42 0C 10");
+		}
 		sym.gsys = reinterpret_cast<void**>(rip_operand(sym.localize, 0x61, { 0x48, 0x8B, 0x05 }, 7, "GSys"));
 		{
 			// lea rdx, L"Ambiguous package name: ..."; xor ecx, ecx; call appMsgf

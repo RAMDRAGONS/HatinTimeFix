@@ -63,6 +63,8 @@ namespace hooks
 		inline game::CalcSceneViewFn calc_scene_view = nullptr;
 		inline game::RenderBasePassFn render_base_pass = nullptr;
 		inline game::RenderGroupEndFn render_group_end = nullptr;
+		inline game::RenderOcclusionFn render_occlusion = nullptr;
+		inline game::CreateOcclusionProxyFn create_occlusion_proxy = nullptr;
 		inline game::PerspectiveMatrixFn perspective_matrix = nullptr;
 		inline game::FindSetupByGuidFn find_setup_by_guid = nullptr;
 		inline game::FindSetupByNameFn find_setup_by_name = nullptr;

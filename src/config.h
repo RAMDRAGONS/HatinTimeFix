@@ -41,6 +41,14 @@ namespace config
 	inline int reflection_steps = 0;
 	inline float reflection_height = 512.0f;
 	inline int reflection_debug = 0;
+	inline int occlusion_method = 1;      // 0: the game's own, 1 XeGTAO, 2 GT-VBAO
+	inline int occlusion_directions = 0;  // 0: by the game's quality setting
+	inline int occlusion_steps = 0;
+	inline float occlusion_radius = 2.0f; // times the game's
+	inline float occlusion_strength = 1.0f;
+	inline float occlusion_thickness = 20.0f;
+	inline bool occlusion_in_all_levels = false;
+	inline bool occlusion_debug = false;
 	inline bool widen_view = true;
 	inline bool widen_cutscenes = true;
 	inline bool fit_dialogue = true;
@@ -65,6 +73,7 @@ namespace config
 
 	void load(const std::wstring& ini);
 
-	// Rereads the reflection settings when the file changed, at most once a second.
-	void reload_reflections();
+	// Rereads the reflection and ambient occlusion settings when the file changed, at most once
+	// a second.
+	void reload_effects();
 }

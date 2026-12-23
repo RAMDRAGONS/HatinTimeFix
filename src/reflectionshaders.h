@@ -36,11 +36,6 @@ sampler2D TracedTexture : register(s3);
 #define OPACITY_BOOST 1.0
 #endif
 
-float4 ScreenVertex(float4 Position : POSITION) : POSITION
-{
-	return Position;
-}
-
 float2 PixelToUV(float2 Pixel)
 {
 	return (Pixel + 0.5) * BufferSize.zw;

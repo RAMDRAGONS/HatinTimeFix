@@ -10,10 +10,12 @@
 #include "locfiles.h"
 #include "memcrc.h"
 #include "modlist.h"
+#include "occlusion.h"
 #include "preload.h"
 #include "profiler.h"
 #include "reflections.h"
 #include "sampler.h"
+#include "sceneview.h"
 #include "scriptmodlist.h"
 #include "scriptsort.h"
 #include "sigscan.h"
@@ -465,20 +467,33 @@ namespace hooks
 			}
 			if (*reinterpret_cast<const int32_t*>(rhi + reflections::rhi_viewport_count) == 0)
 			{
+				occlusion::device_changed(nullptr);
 				gpupasses::device_changed(nullptr);
+			}
+			if (original::render_occlusion != nullptr)
+			{
+				occlusion::before_device_creation(*reinterpret_cast<IDirect3D9**>(rhi + reflections::rhi_direct3d),
+					*reinterpret_cast<IDirect3D9Ex**>(rhi + reflections::rhi_direct3d_ex));
 			}
 			const uint64_t result = original::update_viewport_device(viewport);
 			if (reflect)
 			{
 				reflections::after_device_update(rhi);
 			}
-			gpupasses::device_changed(*reinterpret_cast<IDirect3DDevice9**>(rhi + reflections::rhi_device));
+			auto* device = *reinterpret_cast<IDirect3DDevice9**>(rhi + reflections::rhi_device);
+			if (original::render_occlusion != nullptr)
+			{
+				occlusion::device_changed(device);
+			}
+			gpupasses::device_changed(device);
 			return result;
 		}
 
 		uint64_t detour_render_base_pass(uint8_t* scene_renderer, uint32_t group)
 		{
+			config::reload_effects();
 			reflections::begin_base_pass(scene_renderer, group);
+			occlusion::begin_base_pass(group);
 			const uint64_t result = original::render_base_pass(scene_renderer, group);
 			reflections::end_base_pass();
 			return result;
@@ -489,7 +504,27 @@ namespace hooks
 			reflections::before_translucency(group);
 			const uint64_t result = original::render_group_end(scene_renderer, group, is_last, velocities);
 			reflections::after_translucency(scene_renderer, group);
+			occlusion::end_group(group);
 			return result;
+		}
+
+		uint64_t detour_render_occlusion(uint8_t* proxy, void* scene, uint32_t group, uint8_t* view)
+		{
+			using namespace sceneview;
+			occlusion::prepare_view(view);
+			const game::OcclusionSwitches& switches = game::sym.occlusion_switches;
+			if (*switches.mobile == 0 && *switches.effect != 0 && *switches.setting != 0 && (view[view_effect_flags] & 1) != 0
+				&& (read<uint64_t>(read<const uint8_t*>(view, view_family), family_show_flags) & show_ambient_occlusion) != 0
+				&& read<float>(proxy, occlusion::proxy_minimum) < 1.0f && occlusion::render(proxy, view))
+			{
+				return 1;
+			}
+			return original::render_occlusion(proxy, scene, group, view);
+		}
+
+		void* detour_create_occlusion_proxy(void* effect, const uint8_t* level_settings)
+		{
+			return original::create_occlusion_proxy(effect, config::occlusion_in_all_levels ? nullptr : level_settings);
 		}
 
 		uint64_t detour_add_shader(void* shader_type, uint8_t* shader)
@@ -980,6 +1015,16 @@ namespace hooks
 		if (reflect)
 		{
 			reflections::install();
+			if (s.render_occlusion != 0
+				&& create(s.render_occlusion, reinterpret_cast<void*>(&detour_render_occlusion), original::render_occlusion, "FAmbientOcclusionSceneProxy::Render"))
+			{
+				occlusion::install();
+				if (s.create_occlusion_proxy != 0)
+				{
+					create(s.create_occlusion_proxy, reinterpret_cast<void*>(&detour_create_occlusion_proxy), original::create_occlusion_proxy,
+						"UAmbientOcclusionEffect::CreateSceneProxy");
+				}
+			}
 		}
 		if ((config::profile || reflect) && s.update_viewport_device != 0)
 		{

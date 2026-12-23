@@ -111,6 +111,17 @@ namespace game
 	// base pass, and decals, fog and translucency after the lights.
 	using RenderBasePassFn = uint64_t (*)(uint8_t* scene_renderer, uint32_t group);
 	using RenderGroupEndFn = uint64_t (*)(uint8_t* scene_renderer, uint32_t group, int32_t is_last, int32_t velocities);
+	// FAmbientOcclusionSceneProxy::Render, 0x1407BDF10, and the globals that turn it off.
+	using RenderOcclusionFn = uint64_t (*)(uint8_t* proxy, void* scene, uint32_t group, uint8_t* view);
+	// UAmbientOcclusionEffect::CreateSceneProxy, 0x1407A05A0. Null in levels that turn ambient
+	// occlusion off.
+	using CreateOcclusionProxyFn = void* (*)(void* effect, const uint8_t* level_settings);
+	struct OcclusionSwitches
+	{
+		const int32_t* mobile = nullptr;  // nonzero while emulating a mobile renderer, 0x141277B54
+		const int32_t* effect = nullptr;  // 0x141114A84
+		const int32_t* setting = nullptr; // AmbientOcclusion in the system settings, 0x1411149DC
+	};
 	using FullPathFn = ue3::FString* (*)(ue3::FString* out, const ue3::FString* in); // appConvertRelativePathToFull, 0x1401119E0
 	using NameToStringFn = ue3::FString* (*)(const void* name, ue3::FString* out);  // FName::ToString, 0x140135020
 
@@ -237,6 +248,9 @@ namespace game
 		uintptr_t perspective_matrix = 0;
 		uintptr_t render_base_pass = 0;
 		uintptr_t render_group_end = 0;
+		uintptr_t render_occlusion = 0;
+		uintptr_t create_occlusion_proxy = 0;
+		OcclusionSwitches occlusion_switches;
 		void** gsys = nullptr;                        // USystem*, 0x14113F5B0
 		const uint32_t* crc_table = nullptr;          // GCRCTable, filled during appInit, 0x14116D830
 		uintptr_t exec_sort = 0;                      // UObject::execSort, dynamic array Sort(), 0x1400BE6F0

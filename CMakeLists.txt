@@ -33,6 +33,8 @@ add_library(dinput8 SHARED
 	src/profiler.cpp
 	src/reflectionpatch.cpp
 	src/reflections.cpp
+	src/screenpass.cpp
+	src/occlusion.cpp
 	src/preload.cpp
 	src/modlist.cpp
 	src/census.cpp

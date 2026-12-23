@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace config
 {
@@ -27,6 +28,15 @@ namespace config
 		return end != value ? static_cast<int>(parsed) : fallback;
 	}
 
+	static float read_float(const std::wstring& ini, const wchar_t* section, const wchar_t* key, float fallback)
+	{
+		wchar_t value[32] {};
+		GetPrivateProfileStringW(section, key, L"", value, 32, ini.c_str());
+		wchar_t* end = nullptr;
+		const float parsed = wcstof(value, &end);
+		return end != value && std::isfinite(parsed) ? parsed : fallback;
+	}
+
 	static std::wstring loaded_ini;
 	static FILETIME loaded_time {};
 
@@ -37,16 +47,24 @@ namespace config
 		return attributes.ftLastWriteTime;
 	}
 
-	static void load_reflections(const std::wstring& ini)
+	static void load_effects(const std::wstring& ini)
 	{
 		reflection_quality = std::clamp(read_int(ini, L"Reflections", L"Quality", 3), 0, 3);
 		reflection_rays = std::clamp(read_int(ini, L"Reflections", L"Rays", 0), 0, 16);
 		reflection_steps = std::clamp(read_int(ini, L"Reflections", L"Steps", 0), 0, 256);
 		reflection_height = static_cast<float>(std::clamp(read_int(ini, L"Reflections", L"Height", 512), 1, 100000));
 		reflection_debug = std::clamp(read_int(ini, L"Reflections", L"Debug", 0), 0, 3);
+		occlusion_method = std::clamp(read_int(ini, L"AmbientOcclusion", L"Method", 1), 0, 2);
+		occlusion_directions = std::clamp(read_int(ini, L"AmbientOcclusion", L"Directions", 0), 0, 9);
+		occlusion_steps = std::clamp(read_int(ini, L"AmbientOcclusion", L"Steps", 0), 0, 8);
+		occlusion_radius = std::clamp(read_float(ini, L"AmbientOcclusion", L"Radius", 2.0f), 0.1f, 20.0f);
+		occlusion_strength = std::clamp(read_float(ini, L"AmbientOcclusion", L"Strength", 1.0f), 0.0f, 10.0f);
+		occlusion_thickness = std::clamp(read_float(ini, L"AmbientOcclusion", L"Thickness", 20.0f), 0.0f, 100000.0f);
+		occlusion_in_all_levels = read_bool(ini, L"AmbientOcclusion", L"AllLevels", false);
+		occlusion_debug = read_bool(ini, L"AmbientOcclusion", L"Debug", false);
 	}
 
-	void reload_reflections()
+	void reload_effects()
 	{
 		static ULONGLONG checked = 0;
 		const ULONGLONG now = GetTickCount64();
@@ -59,7 +77,7 @@ namespace config
 		if (CompareFileTime(&time, &loaded_time) != 0)
 		{
 			loaded_time = time;
-			load_reflections(loaded_ini);
+			load_effects(loaded_ini);
 		}
 	}
 
@@ -67,7 +85,7 @@ namespace config
 	{
 		loaded_ini = ini;
 		loaded_time = write_time(ini);
-		load_reflections(ini);
+		load_effects(ini);
 		enabled = read_bool(ini, L"General", L"Enabled", enabled);
 		profile = read_bool(ini, L"Profile", L"Enabled", profile);
 		log_every_package = read_bool(ini, L"Profile", L"LogEveryPackage", log_every_package);

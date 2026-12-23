@@ -12,11 +12,10 @@ struct IDirect3DDevice9;
 namespace reflections
 {
 	// FD3D9DynamicRHI fields.
+	constexpr size_t rhi_direct3d = 44;       // IDirect3D9*
+	constexpr size_t rhi_direct3d_ex = 52;    // IDirect3D9Ex*, null when not in use
 	constexpr size_t rhi_device = 60;         // IDirect3DDevice9*
-	constexpr size_t rhi_viewport_count = 92; // int32
-
-	// FSceneRenderer depth priority group of the world; the others hold overlays.
-	constexpr uint32_t world_group = 1;
+	constexpr size_t rhi_viewport_count = 92; // int32, the device is destroyed at 0
 
 	// Compiles the ray march and builds its noise in the background.
 	void install();

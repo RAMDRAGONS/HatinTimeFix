@@ -4,11 +4,13 @@
 #include "log.h"
 #include "reflectionpatch.h"
 #include "reflectionshaders.h"
+#include "sceneview.h"
+#include "screenpass.h"
+#include "vtable.h"
 
 #include <windows.h>
 
 #include <d3d9.h>
-#include <d3dcommon.h>
 
 #include <atomic>
 #include <cmath>
@@ -21,24 +23,17 @@ namespace reflections
 {
 	namespace
 	{
+		using namespace sceneview;
+		using screenpass::release;
+		using screenpass::Target;
+		using screenpass::words;
+
 		// FSceneRenderer fields.
 		constexpr size_t renderer_show_flags = 48;    // uint64, the second word
 		constexpr size_t renderer_views = 108;        // TArray<FViewInfo>
 		constexpr size_t renderer_view_count = 116;   // int32
 		constexpr size_t renderer_is_capture = 260;   // UBOOL
 		constexpr uint64_t unlit_show_flags = 0x20008008; // views the November builds left alone
-		constexpr size_t view_size = 5120;            // sizeof(FViewInfo)
-
-		// FViewInfo fields.
-		constexpr size_t view_state = 8;              // FSceneViewStateInterface*
-		constexpr size_t view_rect = 112;             // int32 x, y, width, height
-		constexpr size_t view_matrix = 144;           // FMatrix, world to view
-		constexpr size_t view_projection = 208;       // FMatrix
-		constexpr size_t view_translated_view_projection = 592; // FMatrix
-		constexpr size_t view_pre_view_translation = 720; // FVector
-		constexpr size_t view_origin = 1008;          // FVector4, w 0 for orthographic views
-		constexpr size_t view_depth_encoding = 1360;  // FVector4, MinZ_MaxZRatio in shaders
-		constexpr size_t view_position_scale_bias = 1376; // FVector4, ScreenPositionScaleBias in shaders
 
 		// IDirect3DDevice9 vtable slots.
 		constexpr size_t slot_reset = 16;
@@ -52,42 +47,7 @@ namespace reflections
 			int steps;
 		} level_defaults[quality_levels] = { { 1, 16 }, { 2, 32 }, { 1, 64 } };
 		constexpr UINT noise_size = 64;
-
-		template <class T>
-		T read(const uint8_t* object, size_t offset)
-		{
-			T value;
-			std::memcpy(&value, object + offset, sizeof(T));
-			return value;
-		}
-
-		template <class T>
-		void release(T*& object)
-		{
-			if (object != nullptr)
-			{
-				object->Release();
-				object = nullptr;
-			}
-		}
-
-		struct Target
-		{
-			IDirect3DTexture9* texture = nullptr;
-			IDirect3DSurface9* surface = nullptr;
-
-			bool create(IDirect3DDevice9* device, UINT width, UINT height)
-			{
-				return SUCCEEDED(device->CreateTexture(width, height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT, &texture, nullptr))
-					&& SUCCEEDED(texture->GetSurfaceLevel(0, &surface));
-			}
-
-			void destroy()
-			{
-				release(surface);
-				release(texture);
-			}
-		};
+		constexpr D3DFORMAT target_format = D3DFMT_A16B16G16R16F; // the game's scene color too
 
 		struct Prepared // on a background thread
 		{
@@ -119,8 +79,8 @@ namespace reflections
 
 		using ResetFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 		using SetPixelShaderFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, IDirect3DPixelShader9*);
-		ResetFn original_reset = nullptr;
-		SetPixelShaderFn original_set_pixel_shader = nullptr;
+		vtable::Hook<ResetFn> reset_hook;
+		vtable::Hook<SetPixelShaderFn> set_pixel_shader_hook;
 
 		IDirect3DDevice9* device = nullptr;
 		bool failed = false; // the device cannot do this; not retried until it is recreated
@@ -136,13 +96,11 @@ namespace reflections
 		Target traced;            // Very High only, before the blur
 		Target history;           // what materials sample
 		IDirect3DTexture9* noise = nullptr;
-		IDirect3DStateBlock9* saved_state = nullptr;
 
-		IDirect3DVertexShader9* vertex_shader = nullptr;
+		screenpass::Painter painter;
 		IDirect3DPixelShader9* trace_shader[quality_levels] {};
 		IDirect3DPixelShader9* blur_shader = nullptr;
 		IDirect3DPixelShader9* debug_shader = nullptr;
-		IDirect3DVertexDeclaration9* vertex_declaration = nullptr;
 
 		// Holds a reference to every key, so an address is never reused for another shader.
 		std::unordered_map<IDirect3DPixelShader9*, ShaderEntry> shaders;
@@ -166,36 +124,9 @@ namespace reflections
 		// Reflections older than this were left by another scene.
 		constexpr ULONGLONG history_lifetime_ms = 250;
 
-		using CompileShaderFn = HRESULT(WINAPI*)(LPCSTR source, UINT size, const void* defines, void* include, LPCSTR function, LPCSTR profile,
-			DWORD flags, void** code, void** errors, void** constants);
-
-		bool compile(CompileShaderFn compile_shader, const char* function, const char* profile, const char* quality, std::vector<uint32_t>& out)
+		bool compile(const char* function, const char* quality, std::vector<uint32_t>& out)
 		{
-			const struct
-			{
-				const char* name;
-				const char* value;
-			} defines[] = { { "SSR_QUALITY", quality }, { nullptr, nullptr } };
-			// These are ID3DXBuffers: the same methods, but a 32-bit size.
-			void* code = nullptr;
-			void* errors = nullptr;
-			const HRESULT result = compile_shader(reflectionshaders::source, sizeof(reflectionshaders::source) - 1, defines, nullptr, function, profile, 0,
-				&code, &errors, nullptr);
-			auto* compiled = static_cast<ID3DBlob*>(code);
-			auto* messages = static_cast<ID3DBlob*>(errors);
-			if (SUCCEEDED(result) && compiled != nullptr)
-			{
-				const auto* words = static_cast<const uint32_t*>(compiled->GetBufferPointer());
-				out.assign(words, words + static_cast<DWORD>(compiled->GetBufferSize()) / 4);
-			}
-			else
-			{
-				logx::write("reflections: %s did not compile (0x%08lx) %s", function, static_cast<unsigned long>(result),
-					messages != nullptr ? static_cast<const char*>(messages->GetBufferPointer()) : "");
-			}
-			release(compiled);
-			release(messages);
-			return !out.empty();
+			return screenpass::compile("reflections", reflectionshaders::source, function, "ps_3_0", { { "SSR_QUALITY", quality } }, out);
 		}
 
 		// Tiled noise with little low frequency content, two channels. Swaps white noise values
@@ -259,22 +190,11 @@ namespace reflections
 
 		DWORD WINAPI prepare(void*)
 		{
-			// The game imports it, so it is always there.
-			const HMODULE d3dx = LoadLibraryW(L"d3dx9_43.dll");
-			const auto compile_shader = d3dx != nullptr
-				? reinterpret_cast<CompileShaderFn>(reinterpret_cast<void*>(GetProcAddress(d3dx, "D3DXCompileShader")))
-				: nullptr;
-			if (compile_shader == nullptr)
-			{
-				logx::write("reflections: d3dx9_43.dll has no shader compiler; off");
-				return 0;
-			}
 			const char* const names[quality_levels] = { "1", "2", "3" };
-			bool ok = compile(compile_shader, "ScreenVertex", "vs_3_0", "1", prepared.vertex) && compile(compile_shader, "BlurPixel", "ps_3_0", "3", prepared.blur)
-				&& compile(compile_shader, "DebugPixel", "ps_3_0", "1", prepared.debug);
+			bool ok = screenpass::compile_vertex("reflections", prepared.vertex) && compile("BlurPixel", "3", prepared.blur) && compile("DebugPixel", "1", prepared.debug);
 			for (int i = 0; ok && i < quality_levels; ++i)
 			{
-				ok = compile(compile_shader, "TracePixel", "ps_3_0", names[i], prepared.trace[i]);
+				ok = compile("TracePixel", names[i], prepared.trace[i]);
 			}
 			fill_noise(prepared.noise);
 			prepared_ready.store(ok, std::memory_order_release);
@@ -289,7 +209,7 @@ namespace reflections
 			traced.destroy();
 			history.destroy();
 			release(noise);
-			release(saved_state);
+			painter.destroy_saved_state();
 			release(scene_color);
 			width = 0;
 			height = 0;
@@ -300,14 +220,13 @@ namespace reflections
 		void release_everything()
 		{
 			release_targets();
-			release(vertex_shader);
+			painter.destroy();
 			for (IDirect3DPixelShader9*& shader : trace_shader)
 			{
 				release(shader);
 			}
 			release(blur_shader);
 			release(debug_shader);
-			release(vertex_declaration);
 			for (auto& [original, entry] : shaders)
 			{
 				release(entry.patched);
@@ -391,25 +310,18 @@ namespace reflections
 
 		bool create_shaders()
 		{
-			if (vertex_shader != nullptr)
+			if (trace_shader[0] != nullptr)
 			{
 				return true;
 			}
-			const auto words = [](const std::vector<uint32_t>& code) {
-				return reinterpret_cast<const DWORD*>(code.data());
-			};
-			const D3DVERTEXELEMENT9 elements[] = {
-				{ 0, 0, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
-				D3DDECL_END(),
-			};
-			bool ok = SUCCEEDED(device->CreateVertexDeclaration(elements, &vertex_declaration))
+			bool ok = painter.create(device, prepared.vertex)
 				&& SUCCEEDED(device->CreatePixelShader(words(prepared.blur), &blur_shader))
 				&& SUCCEEDED(device->CreatePixelShader(words(prepared.debug), &debug_shader));
 			for (int i = 0; ok && i < quality_levels; ++i)
 			{
 				ok = SUCCEEDED(device->CreatePixelShader(words(prepared.trace[i]), &trace_shader[i]));
 			}
-			return ok && SUCCEEDED(device->CreateVertexShader(words(prepared.vertex), &vertex_shader));
+			return ok;
 		}
 
 		bool create_targets(const D3DSURFACE_DESC& desc)
@@ -419,11 +331,12 @@ namespace reflections
 			height = desc.Height;
 			samples = desc.MultiSampleType;
 			sample_quality = desc.MultiSampleQuality;
-			bool ok = scene.create(device, width, height) && surface.create(device, width, height) && traced.create(device, width, height)
-				&& history.create(device, width, height) && create_noise() && SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, &saved_state));
+			bool ok = scene.create(device, width, height, target_format) && surface.create(device, width, height, target_format)
+				&& traced.create(device, width, height, target_format) && history.create(device, width, height, target_format) && create_noise()
+				&& painter.create_saved_state();
 			if (ok && samples != D3DMULTISAMPLE_NONE)
 			{
-				ok = SUCCEEDED(device->CreateRenderTarget(width, height, D3DFMT_A16B16G16R16F, samples, sample_quality, FALSE, &multisampled_surface, nullptr));
+				ok = SUCCEEDED(device->CreateRenderTarget(width, height, target_format, samples, sample_quality, FALSE, &multisampled_surface, nullptr));
 			}
 			if (ok)
 			{
@@ -441,7 +354,7 @@ namespace reflections
 			{
 				return false;
 			}
-			if (desc.Format != D3DFMT_A16B16G16R16F)
+			if (desc.Format != target_format)
 			{
 				logx::write("reflections: scene color has format %d instead of 16-bit floating point; off", static_cast<int>(desc.Format));
 				failed = true;
@@ -541,7 +454,7 @@ namespace reflections
 		{
 			if (current_renderer == nullptr || self != device)
 			{
-				return original_set_pixel_shader(self, shader);
+				return set_pixel_shader_hook.original(self, shader);
 			}
 			if (shader == nullptr)
 			{
@@ -549,7 +462,7 @@ namespace reflections
 				{
 					write_surfaces(false);
 				}
-				return original_set_pixel_shader(self, shader);
+				return set_pixel_shader_hook.original(self, shader);
 			}
 			const ShaderEntry& entry = find_shader(shader);
 			if (in_base_pass)
@@ -558,7 +471,7 @@ namespace reflections
 			}
 			if (entry.patched == nullptr)
 			{
-				return original_set_pixel_shader(self, shader);
+				return set_pixel_shader_hook.original(self, shader);
 			}
 			// The game sets textures and all their sampler states with every shader that uses
 			// them, so nothing here needs to be put back.
@@ -573,7 +486,7 @@ namespace reflections
 			device->SetSamplerState(sampler, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
 			device->SetSamplerState(sampler, D3DSAMP_SRGBTEXTURE, FALSE);
 			device->SetPixelShaderConstantF(reflectionpatch::first_constant, current_view_constants()[0], reflectionpatch::constant_count);
-			return original_set_pixel_shader(self, entry.patched);
+			return set_pixel_shader_hook.original(self, entry.patched);
 		}
 
 		HRESULT STDMETHODCALLTYPE detour_reset(IDirect3DDevice9* self, D3DPRESENT_PARAMETERS* parameters)
@@ -582,26 +495,7 @@ namespace reflections
 			{
 				release_targets();
 			}
-			return original_reset(self, parameters);
-		}
-
-		template <class Fn>
-		bool replace_slot(void** vtable, size_t slot, Fn replacement, Fn& original)
-		{
-			void* const target = reinterpret_cast<void*>(replacement);
-			if (vtable[slot] == target)
-			{
-				return true;
-			}
-			DWORD protection = 0;
-			if (!VirtualProtect(&vtable[slot], sizeof(void*), PAGE_READWRITE, &protection))
-			{
-				return false;
-			}
-			original = reinterpret_cast<Fn>(vtable[slot]);
-			vtable[slot] = target;
-			VirtualProtect(&vtable[slot], sizeof(void*), protection, &protection);
-			return true;
+			return reset_hook.original(self, parameters);
 		}
 
 		void stop_patching()
@@ -641,44 +535,14 @@ namespace reflections
 
 		void draw(IDirect3DSurface9* target, IDirect3DPixelShader9* shader, const int32_t (&rect)[4])
 		{
-			device->SetRenderTarget(0, target);
-			const D3DVIEWPORT9 viewport { static_cast<DWORD>(rect[0]), static_cast<DWORD>(rect[1]), static_cast<DWORD>(rect[2]), static_cast<DWORD>(rect[3]), 0.0f, 1.0f };
-			device->SetViewport(&viewport);
-			original_set_pixel_shader(device, shader);
-			// One triangle over the whole view, past its edges by more than half a pixel.
-			const float vertices[3][4] = { { -1.1f, 1.1f, 0.0f, 1.0f }, { 3.5f, 1.1f, 0.0f, 1.0f }, { -1.1f, -3.5f, 0.0f, 1.0f } };
-			device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, vertices, sizeof(vertices[0]));
+			set_pixel_shader_hook.original(device, shader);
+			painter.draw(target, rect);
 		}
 
-		void set_pass_state()
+		void set_pass_inputs()
 		{
-			const struct
-			{
-				D3DRENDERSTATETYPE state;
-				DWORD value;
-			} states[] = {
-				{ D3DRS_ZENABLE, D3DZB_FALSE }, { D3DRS_ZWRITEENABLE, FALSE }, { D3DRS_ALPHABLENDENABLE, FALSE }, { D3DRS_ALPHATESTENABLE, FALSE },
-				{ D3DRS_STENCILENABLE, FALSE }, { D3DRS_SCISSORTESTENABLE, FALSE }, { D3DRS_CULLMODE, D3DCULL_NONE }, { D3DRS_FILLMODE, D3DFILL_SOLID },
-				{ D3DRS_COLORWRITEENABLE, 0xF }, { D3DRS_SRGBWRITEENABLE, FALSE }, { D3DRS_CLIPPLANEENABLE, 0 },
-				// Rays after the first are added.
-				{ D3DRS_SEPARATEALPHABLENDENABLE, FALSE }, { D3DRS_BLENDOP, D3DBLENDOP_ADD }, { D3DRS_SRCBLEND, D3DBLEND_ONE }, { D3DRS_DESTBLEND, D3DBLEND_ONE },
-			};
-			for (const auto& entry : states)
-			{
-				device->SetRenderState(entry.state, entry.value);
-			}
-			for (DWORD sampler = 0; sampler < 4; ++sampler)
-			{
-				const DWORD address = sampler == 2 ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP;
-				device->SetSamplerState(sampler, D3DSAMP_ADDRESSU, address);
-				device->SetSamplerState(sampler, D3DSAMP_ADDRESSV, address);
-				device->SetSamplerState(sampler, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
-				device->SetSamplerState(sampler, D3DSAMP_MINFILTER, D3DTEXF_POINT);
-				device->SetSamplerState(sampler, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-				device->SetSamplerState(sampler, D3DSAMP_SRGBTEXTURE, FALSE);
-			}
-			device->SetVertexDeclaration(vertex_declaration);
-			device->SetVertexShader(vertex_shader);
+			device->SetSamplerState(2, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+			device->SetSamplerState(2, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
 			device->SetTexture(0, scene.texture);
 			device->SetTexture(1, surface.texture);
 			device->SetTexture(2, noise);
@@ -689,16 +553,14 @@ namespace reflections
 			float constants[9][4] {};
 			const float w = static_cast<float>(width);
 			const float h = static_cast<float>(height);
-			float projection[4][4];
 			float to_view[4][4];
-			std::memcpy(projection, view + view_projection, sizeof(projection));
 			std::memcpy(to_view, view + view_matrix, sizeof(to_view));
 			const float size[4] = { w, h, 1.0f / w, 1.0f / h };
 			std::memcpy(constants[0], size, sizeof(size));
 			std::memcpy(constants[1], record.position_scale_bias, sizeof(record.position_scale_bias));
 			std::memcpy(constants[2], view + view_depth_encoding, sizeof(constants[2]));
-			constants[3][0] = projection[0][0] != 0.0f ? 1.0f / projection[0][0] : 1.0f;
-			constants[3][1] = projection[1][1] != 0.0f ? 1.0f / projection[1][1] : 1.0f;
+			constants[3][0] = inverse_projection_scale(view, 0);
+			constants[3][1] = inverse_projection_scale(view, 1);
 			for (int axis = 0; axis < 3; ++axis)
 			{
 				constants[4][axis] = to_view[2][axis];
@@ -735,13 +597,8 @@ namespace reflections
 				failed = true;
 				return;
 			}
-			IDirect3DSurface9* old_target = nullptr;
-			IDirect3DSurface9* old_depth = nullptr;
-			saved_state->Capture();
-			device->GetRenderTarget(0, &old_target);
-			device->GetDepthStencilSurface(&old_depth);
-			device->SetDepthStencilSurface(nullptr);
-			set_pass_state();
+			painter.begin();
+			set_pass_inputs();
 			const int quality = config::reflection_quality;
 			// Low does not scatter its rays, so more of them would all be the same.
 			const int rays = config::reflection_rays != 0 && quality > 1 ? config::reflection_rays : level_defaults[quality - 1].rays;
@@ -777,11 +634,7 @@ namespace reflections
 				}
 				history_views[i] = record;
 			}
-			device->SetRenderTarget(0, old_target);
-			device->SetDepthStencilSurface(old_depth);
-			saved_state->Apply();
-			release(old_target);
-			release(old_depth);
+			painter.end();
 			history_view_count = view_count;
 			history_time = GetTickCount64();
 		}
@@ -812,9 +665,9 @@ namespace reflections
 			return;
 		}
 		release_everything();
-		void** vtable = *reinterpret_cast<void***>(current);
-		if (replace_slot(vtable, slot_reset, &detour_reset, original_reset)
-			&& replace_slot(vtable, slot_set_pixel_shader, &detour_set_pixel_shader, original_set_pixel_shader))
+		void** table = *reinterpret_cast<void***>(current);
+		if (reset_hook.install(table, slot_reset, &detour_reset)
+			&& set_pixel_shader_hook.install(table, slot_set_pixel_shader, &detour_set_pixel_shader))
 		{
 			device = current;
 		}
@@ -835,7 +688,6 @@ namespace reflections
 			stop_patching();
 		}
 		release(scene_color);
-		config::reload_reflections();
 		if (group != world_group || config::reflection_quality < 1 || failed || !prepared_ready.load(std::memory_order_acquire))
 		{
 			return;

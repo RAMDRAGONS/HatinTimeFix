@@ -50,6 +50,7 @@ add_library(dinput8 SHARED
 	src/cubecapture.cpp
 	src/gamepad.cpp
 	src/scriptcall.cpp
+	src/switchprompts.cpp
 	src/usetrace.cpp
 	src/dinput8.def
 )

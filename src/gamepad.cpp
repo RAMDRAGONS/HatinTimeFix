@@ -1,6 +1,8 @@
 #include "gamepad.h"
 
+#include "config.h"
 #include "log.h"
+#include "switchprompts.h"
 
 #include <windows.h>
 
@@ -40,6 +42,10 @@ namespace gamepad
 			return fallback;
 		}
 		logx::write("gamepad: XInput pad uses %s", logx::narrow(file_name(matched)).c_str());
+		if (config::all_switch_prompts)
+		{
+			switchprompts::install();
+		}
 		return matched;
 	}
 }

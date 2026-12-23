@@ -72,6 +72,17 @@ namespace ue3
 		constexpr size_t parms_size = 0x88;       // bytes of parameters and locals
 		constexpr size_t script = 0x8C;           // bytecode, Script.GetData()
 		constexpr size_t constructor_link = 0xB8; // first UProperty needing destruction
+		constexpr size_t function_flags = 0xD0;
+		constexpr size_t func = 0xF0;             // native code, ProcessInternal for script functions
+		constexpr uint32_t flag_defined = 0x2;
+		constexpr uint32_t flag_native = 0x400;
+	}
+
+	// UStruct, which UClass and UFunction derive from.
+	namespace structure
+	{
+		constexpr size_t field_next = 0x60; // UField::Next, on the children
+		constexpr size_t children = 0x80;   // first UField declared in it
 	}
 
 	namespace property
@@ -100,6 +111,7 @@ namespace ue3
 	namespace object
 	{
 		constexpr size_t flags = 16;  // EObjectFlags, 64-bit; RF_RootSet 0x4000
+		constexpr uint64_t root_set = 0x4000; // in flags: never garbage collected
 		constexpr size_t index = 56;  // int32 slot in GObjObjects, -1 once destroyed
 		constexpr size_t linker = 40; // ULinkerLoad* the object was loaded by
 		constexpr size_t outer = 64;  // UObject*

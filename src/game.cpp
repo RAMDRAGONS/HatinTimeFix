@@ -258,6 +258,8 @@ namespace game
 
 		sym.process_internal = find_unique(text, "UObject::ProcessInternal",
 			"40 53 55 56 57 41 56 48 81 EC 90 00 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 84 24 80 00 00 00");
+		sym.process_event = reinterpret_cast<ProcessEventFn>(find_unique(text, "UObject::ProcessEvent",
+			"40 55 41 54 41 55 41 56 41 57 48 81 EC C0 00 00 00 48 8D 6C 24 30 48 C7 85 80 00 00 00 FE FF FF FF"));
 		sym.static_find_object = find_unique(text, "StaticFindObject",
 			"40 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 70 48 C7 44 24 40 FE FF FF FF 48 89 9C 24 B0 00 00");
 		{

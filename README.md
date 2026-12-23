@@ -66,6 +66,7 @@ All of these are on by default and can be switched off one by one in `HatinTimeF
 - Faster UnrealScript class lookups and array sorting, which mod menus and the Death Wish map lean on.
 - Reflection probes in mod maps spread their work over several frames, which removes the alternating long and short frames they caused.
 - XInput controllers can use their own button prompts and binds instead of always the Xbox 360 ones. A file for the Switch 2 Pro Controller under Proton is included, with A to jump and confirm, B to interact and cancel, X to attack and Y to look up. Change its `[Binds]` section to rebind.
+- The Switch button prompts shown in the world cover every button the game has artwork for, whichever one Interact and Attack are on: red for Interact, blue for Attack.
 
 On one test setup with about 840 installed mods, texture streaming and sounds on demand together lowered peak memory during startup from 20.4 GB to 15.4 GB and mod texture video memory from about 6.5 GB to about 2.5 GB. Results depend on your mods and hardware.
 

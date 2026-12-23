@@ -54,6 +54,7 @@ namespace game
 	using ModArrayAssignFn = void (*)(ue3::TArray<uint8_t>* dst, ue3::TArray<uint8_t>* src);  // TArray<FGameModInfo>::operator=, 0x1401020A0
 	using ModArrayDestroyFn = void (*)(ue3::TArray<uint8_t>* array);                         // TArray<FGameModInfo> destructor, 0x1400ECE00
 	using ProcessInternalFn = void (*)(void* object, uint8_t* frame, void* result);  // UObject::ProcessInternal, 0x1400E21E0
+	using ProcessEventFn = void (*)(void* object, void* function, void* parms, void* result);  // UObject::ProcessEvent, 0x1400E2890
 	// StaticFindObject(Class, InOuter (-1 = ANY_PACKAGE), Name, ExactClass), 0x14012D7A0.
 	using StaticFindObjectFn = void* (*)(void* klass, intptr_t outer, const wchar_t* name, int32_t exact_class);
 	using NativeFn = void (*)(void* object, uint8_t* frame, void* result);  // UnrealScript native (execXXX)
@@ -207,6 +208,7 @@ namespace game
 		uintptr_t mem_crc = 0;
 		uintptr_t localize = 0;
 		uintptr_t process_internal = 0;
+		ProcessEventFn process_event = nullptr;
 		uintptr_t static_find_object = 0;
 		// Return addresses of execVirtualFunction's three class lookups by name, run on every
 		// virtual UnrealScript call (0x1400C0211, 0x1400C0255, 0x1400C02A3).

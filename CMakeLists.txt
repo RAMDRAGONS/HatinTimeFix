@@ -30,6 +30,8 @@ add_library(dinput8 SHARED
 	src/game.cpp
 	src/hooks.cpp
 	src/profiler.cpp
+	src/reflectionpatch.cpp
+	src/reflections.cpp
 	src/preload.cpp
 	src/modlist.cpp
 	src/census.cpp

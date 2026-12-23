@@ -61,6 +61,8 @@ namespace hooks
 		inline game::LoadLocalizedFn load_localized = nullptr;
 		inline game::ModInfoForObjectFn mod_info_for_object = nullptr;
 		inline game::CalcSceneViewFn calc_scene_view = nullptr;
+		inline game::RenderBasePassFn render_base_pass = nullptr;
+		inline game::RenderGroupEndFn render_group_end = nullptr;
 		inline game::PerspectiveMatrixFn perspective_matrix = nullptr;
 		inline game::FindSetupByGuidFn find_setup_by_guid = nullptr;
 		inline game::FindSetupByNameFn find_setup_by_name = nullptr;

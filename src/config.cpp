@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+
 namespace config
 {
 	static bool read_bool(const std::wstring& ini, const wchar_t* section, const wchar_t* key, bool fallback)
@@ -25,8 +27,47 @@ namespace config
 		return end != value ? static_cast<int>(parsed) : fallback;
 	}
 
+	static std::wstring loaded_ini;
+	static FILETIME loaded_time {};
+
+	static FILETIME write_time(const std::wstring& ini)
+	{
+		WIN32_FILE_ATTRIBUTE_DATA attributes {};
+		GetFileAttributesExW(ini.c_str(), GetFileExInfoStandard, &attributes);
+		return attributes.ftLastWriteTime;
+	}
+
+	static void load_reflections(const std::wstring& ini)
+	{
+		reflection_quality = std::clamp(read_int(ini, L"Reflections", L"Quality", 3), 0, 3);
+		reflection_rays = std::clamp(read_int(ini, L"Reflections", L"Rays", 0), 0, 16);
+		reflection_steps = std::clamp(read_int(ini, L"Reflections", L"Steps", 0), 0, 256);
+		reflection_height = static_cast<float>(std::clamp(read_int(ini, L"Reflections", L"Height", 512), 1, 100000));
+		reflection_debug = std::clamp(read_int(ini, L"Reflections", L"Debug", 0), 0, 3);
+	}
+
+	void reload_reflections()
+	{
+		static ULONGLONG checked = 0;
+		const ULONGLONG now = GetTickCount64();
+		if (now - checked < 1000)
+		{
+			return;
+		}
+		checked = now;
+		const FILETIME time = write_time(loaded_ini);
+		if (CompareFileTime(&time, &loaded_time) != 0)
+		{
+			loaded_time = time;
+			load_reflections(loaded_ini);
+		}
+	}
+
 	void load(const std::wstring& ini)
 	{
+		loaded_ini = ini;
+		loaded_time = write_time(ini);
+		load_reflections(ini);
 		enabled = read_bool(ini, L"General", L"Enabled", enabled);
 		profile = read_bool(ini, L"Profile", L"Enabled", profile);
 		log_every_package = read_bool(ini, L"Profile", L"LogEveryPackage", log_every_package);

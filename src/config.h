@@ -36,6 +36,11 @@ namespace config
 	inline bool load_mod_sounds_on_demand = true;
 	inline bool limit_loading_screen_rate = true;
 	inline bool spread_cube_captures = true;
+	inline int reflection_quality = 3;
+	inline int reflection_rays = 0;  // 0: the quality level's own
+	inline int reflection_steps = 0;
+	inline float reflection_height = 512.0f;
+	inline int reflection_debug = 0;
 	inline bool widen_view = true;
 	inline bool widen_cutscenes = true;
 	inline bool fit_dialogue = true;
@@ -58,4 +63,7 @@ namespace config
 	inline bool track_allocation_sites = false;
 
 	void load(const std::wstring& ini);
+
+	// Rereads the reflection settings when the file changed, at most once a second.
+	void reload_reflections();
 }

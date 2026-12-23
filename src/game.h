@@ -107,6 +107,10 @@ namespace game
 	// FPerspectiveMatrix constructor it calls, 0x1405D1DB0.
 	using CalcSceneViewFn = void* (*)(uint8_t* player, void* family, void* location, void* rotation, void* viewport, void* drawer);
 	using PerspectiveMatrixFn = void* (*)(void* out, float half_fov_x, float half_fov_y, float mult_x, float mult_y, float min_z, float max_z);
+	// FSceneRenderer::RenderDPGBasePass, 0x140825CB0, and RenderDPGEnd, 0x1408268F0: the opaque
+	// base pass, and decals, fog and translucency after the lights.
+	using RenderBasePassFn = uint64_t (*)(uint8_t* scene_renderer, uint32_t group);
+	using RenderGroupEndFn = uint64_t (*)(uint8_t* scene_renderer, uint32_t group, int32_t is_last, int32_t velocities);
 	using FullPathFn = ue3::FString* (*)(ue3::FString* out, const ue3::FString* in); // appConvertRelativePathToFull, 0x1401119E0
 	using NameToStringFn = ue3::FString* (*)(const void* name, ue3::FString* out);  // FName::ToString, 0x140135020
 
@@ -231,6 +235,8 @@ namespace game
 		uintptr_t xinput_name_lookup_return = 0;
 		uintptr_t calc_scene_view = 0;
 		uintptr_t perspective_matrix = 0;
+		uintptr_t render_base_pass = 0;
+		uintptr_t render_group_end = 0;
 		void** gsys = nullptr;                        // USystem*, 0x14113F5B0
 		const uint32_t* crc_table = nullptr;          // GCRCTable, filled during appInit, 0x14116D830
 		uintptr_t exec_sort = 0;                      // UObject::execSort, dynamic array Sort(), 0x1400BE6F0

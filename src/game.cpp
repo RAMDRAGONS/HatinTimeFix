@@ -300,6 +300,23 @@ namespace game
 		sym.calc_scene_view = find_unique(text, "ULocalPlayer::CalcSceneView",
 			"48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 A8 FD FF FF 48 81 EC 98 03 00 00");
 		sym.perspective_matrix = rip_operand(sym.calc_scene_view, 0x68D, { 0xE8 }, 5, "FPerspectiveMatrix constructor");
+		sym.render_base_pass = find_unique(text, "FSceneRenderer::RenderDPGBasePass",
+			"48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 41 56 48 83 EC 30 45 33 F6 8B F2 48 8B D9 41 8B EE 44 39 71 74 7E ? "
+			"48 89 7C 24 40 0F 1F 44 00 00 48 63 C5 8B D6 48 8B CB 48 8D 3C 80 48 C1 E7 0A 48 03 7B 6C");
+		sym.render_group_end = find_unique(text, "FSceneRenderer::RenderDPGEnd",
+			"48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 70");
+		{
+			// Its operands are the FViewInfo offsets that reflections read.
+			const uintptr_t view_parameters = find_unique(text, "FD3D9DynamicRHI::SetViewParameters",
+				"48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 70 F3 0F 10 82 D0 02 00 00");
+			if (view_parameters == 0 || !sigscan::bytes_at(view_parameters + 0x5A, { 0xF3, 0x0F, 0x10, 0x82, 0xFC, 0x03, 0x00, 0x00 })
+				|| !sigscan::bytes_at(view_parameters + 0x163, { 0x4C, 0x8D, 0x83, 0x50, 0x05, 0x00, 0x00 })
+				|| !sigscan::bytes_at(view_parameters + 0x180, { 0x4C, 0x8D, 0x83, 0x60, 0x05, 0x00, 0x00 }))
+			{
+				logx::write("FViewInfo is not laid out as expected; no reflections");
+				sym.render_base_pass = 0;
+			}
+		}
 		sym.gsys = reinterpret_cast<void**>(rip_operand(sym.localize, 0x61, { 0x48, 0x8B, 0x05 }, 7, "GSys"));
 		{
 			// lea rdx, L"Ambiguous package name: ..."; xor ecx, ecx; call appMsgf

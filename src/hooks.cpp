@@ -11,6 +11,7 @@
 #include "modlist.h"
 #include "preload.h"
 #include "profiler.h"
+#include "reflections.h"
 #include "sampler.h"
 #include "scriptmodlist.h"
 #include "scriptsort.h"
@@ -455,7 +456,34 @@ namespace hooks
 		uint64_t detour_update_viewport_device(void* viewport)
 		{
 			profiler::Phase phase("D3D9 viewport device update (the first one creates every render resource)");
-			return original::update_viewport_device(viewport);
+			auto* rhi = static_cast<uint8_t*>(viewport);
+			const bool reflect = original::render_group_end != nullptr;
+			if (reflect)
+			{
+				reflections::before_device_update(rhi);
+			}
+			const uint64_t result = original::update_viewport_device(viewport);
+			if (reflect)
+			{
+				reflections::after_device_update(rhi);
+			}
+			return result;
+		}
+
+		uint64_t detour_render_base_pass(uint8_t* scene_renderer, uint32_t group)
+		{
+			reflections::begin_base_pass(scene_renderer, group);
+			const uint64_t result = original::render_base_pass(scene_renderer, group);
+			reflections::end_base_pass();
+			return result;
+		}
+
+		uint64_t detour_render_group_end(uint8_t* scene_renderer, uint32_t group, int32_t is_last, int32_t velocities)
+		{
+			reflections::before_translucency(group);
+			const uint64_t result = original::render_group_end(scene_renderer, group, is_last, velocities);
+			reflections::after_translucency(scene_renderer, group);
+			return result;
 		}
 
 		uint64_t detour_add_shader(void* shader_type, uint8_t* shader)
@@ -940,7 +968,14 @@ namespace hooks
 			create(s.load_map, reinterpret_cast<void*>(&detour_load_map), original::load_map, "UGameEngine::LoadMap");
 			create(s.collect_garbage, reinterpret_cast<void*>(&detour_collect_garbage), original::collect_garbage, "UObject::CollectGarbage");
 		}
-		if (config::profile && s.update_viewport_device != 0)
+		const bool reflect = s.update_viewport_device != 0 && s.render_base_pass != 0 && s.render_group_end != 0
+			&& create(s.render_base_pass, reinterpret_cast<void*>(&detour_render_base_pass), original::render_base_pass, "FSceneRenderer::RenderDPGBasePass")
+			&& create(s.render_group_end, reinterpret_cast<void*>(&detour_render_group_end), original::render_group_end, "FSceneRenderer::RenderDPGEnd");
+		if (reflect)
+		{
+			reflections::install();
+		}
+		if ((config::profile || reflect) && s.update_viewport_device != 0)
 		{
 			create(s.update_viewport_device, reinterpret_cast<void*>(&detour_update_viewport_device), original::update_viewport_device, "D3D9 viewport device update");
 		}

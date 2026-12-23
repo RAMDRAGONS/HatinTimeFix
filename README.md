@@ -65,6 +65,7 @@ All of these are on by default and can be switched off one by one in `HatinTimeF
 **In game**
 - Faster UnrealScript class lookups and array sorting, which mod menus and the Death Wish map lean on.
 - Reflection probes in mod maps spread their work over several frames, which removes the alternating long and short frames they caused.
+- Brings back the screen-space reflections that a few experimental builds had in November 2026: shiny surfaces mirror what is on screen. It applies to every material that uses the game's cube map reflections, in mods too, so some places reflect that never did in those builds.
 - On screens wider than 16:9, keeps the full height of the picture and widens the sides instead of cropping the top and bottom, in gameplay and cutscenes. Dialogue boxes, subtitles, the corner HUD and the homing attack and hookshot prompts keep their 16:9 size, and the act select screen, the inventory's item picker and the mod level menu line up again. Other menus and full-screen effects are not adjusted yet.
 - XInput controllers can use their own button prompts and binds instead of always the Xbox 360 ones. A file for the Switch 2 Pro Controller under Proton is included, with A to jump and confirm, B to interact and cancel, X to attack and Y to look up. Change its `[Binds]` section to rebind.
 - The Switch button prompts shown in the world cover every button the game has artwork for, whichever one Interact and Attack are on: red for Interact, blue for Attack.
@@ -82,6 +83,8 @@ Settings people most often change:
 | `[ModList] SkipDisabledMods` | Off by default. When on, mods switched off in the mod menu are not loaded at all. Re-enabling one then needs a restart. |
 | `[Textures] StreamPoolSizeMB` | Video memory budget for texture streaming. `0` picks half of your GPU's memory, up to 8 GB. |
 | `[Textures] StreamTextureGroups` | Which kinds of mod textures stream. |
+| `[Reflections] Quality` | `0` off, `1` Low, `2` High, `3` Very High (default). Can be changed while the game runs. |
+| `[Reflections] Rays`, `Steps` | Heavier reflections for fast GPUs. `0` (default) uses what the quality level has. |
 | `[Profile] CaptureKey` | A key that records a performance profile into the log. `0` (default) turns it off. |
 
 The `[Profile]` and `[Census]` sections are diagnostics for finding slow spots. They write detailed timings to the log and some of them slow the game down, so leave them off unless you are investigating a problem.
@@ -90,6 +93,7 @@ The `[Profile]` and `[Census]` sections are diagnostics for finding slow spots. 
 
 - **Mod textures look blurry for a moment** when they first come into view, while their sharper versions load. Turn off `[Textures] StreamModTextures` if this bothers you, at the cost of more video memory.
 - **A short hitch the first time a mod's music track plays**, while it is read from disk. Turn off `[Sounds] LoadModSoundsOnDemand` to load all mod sound at startup as before.
+- **Reflections only show what is on screen.** They fade to the game's fixed reflections near the screen edges and for anything hidden from view. Lower `[Reflections] Quality`, or set it to `0`, if they cost too much performance.
 - **After a game update** some fixes may switch themselves off. `HatinTimeFix.log` lists what could not be found.
 
 ## FAQ
@@ -140,6 +144,7 @@ Each pattern should report `1 match`.
 
 ## Credits
 
+- Gears for Breakfast, whose reflection shader from the experimental branch the `[Reflections]` feature is based on.
 - [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu, for function hooking (BSD 2-clause license).
 - [mimalloc](https://github.com/microsoft/mimalloc) by Microsoft, for the optional allocator (MIT license).
 

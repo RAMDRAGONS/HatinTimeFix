@@ -36,6 +36,7 @@ namespace config
 	inline bool load_mod_sounds_on_demand = true;
 	inline bool limit_loading_screen_rate = true;
 	inline bool spread_cube_captures = true;
+	inline bool clean_hud_masks = true;
 	inline int reflection_quality = 3;
 	inline int reflection_rays = 0;  // 0: the quality level's own
 	inline int reflection_steps = 0;

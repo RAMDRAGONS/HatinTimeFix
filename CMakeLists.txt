@@ -37,6 +37,7 @@ add_library(dinput8 SHARED
 	src/occlusion.cpp
 	src/dof.cpp
 	src/drawdistance.cpp
+	src/hudmask.cpp
 	src/preload.cpp
 	src/modlist.cpp
 	src/census.cpp

@@ -85,6 +85,9 @@ On one test setup with about 840 installed mods, texture streaming and sounds on
 **Draw distance**
 - Grass and the flat pictures that stand in for far Pons, torches and hookshot points now follow the game's draw distance setting. The pictures used to overlap with the real ones or leave a gap.
 
+**Menus**
+- Things that a menu cuts off at the edge of a window, such as the items in a shop with many of them, no longer show outside it. The game got this wrong depending on what was in view behind the menu, and always in split screen.
+
 **Ultrawide screens**
 - On screens wider than 16:9, keeps the full height of the picture and widens the sides instead of cropping the top and bottom, in gameplay and cutscenes. Dialogue boxes, subtitles, the corner HUD and the homing attack and hookshot prompts keep their 16:9 size, and the act select screen, the inventory's item picker and the mod level menu line up again. Other menus and full-screen effects are not adjusted yet.
 

@@ -8,6 +8,7 @@
 #include "drawdistance.h"
 #include "gamepad.h"
 #include "gpupasses.h"
+#include "hudmask.h"
 #include "log.h"
 #include "locfiles.h"
 #include "memcrc.h"
@@ -599,6 +600,18 @@ namespace hooks
 			return original::set_instanced_mesh(parameters, shader, mesh, element, view);
 		}
 
+		void detour_add_mask_region(uint8_t* canvas, const float* region)
+		{
+			const hudmask::Region cut(canvas, region);
+			original::add_mask_region(canvas, cut.get());
+		}
+
+		void detour_draw_mask_region(uint8_t* region)
+		{
+			hudmask::clear();
+			original::draw_mask_region(region);
+		}
+
 		uint64_t detour_add_shader(void* shader_type, uint8_t* shader)
 		{
 			const uint64_t result = original::add_shader(shader_type, shader);
@@ -1024,6 +1037,11 @@ namespace hooks
 				"FSceneCaptureProbeCube::CaptureScene"))
 		{
 			cubecapture::install(s.capture_scene_cube);
+		}
+		if (config::clean_hud_masks && s.add_mask_region != 0 && s.draw_mask_region != 0 && hudmask::available()
+			&& create(s.add_mask_region, reinterpret_cast<void*>(&detour_add_mask_region), original::add_mask_region, "FCanvas mask region"))
+		{
+			create(s.draw_mask_region, reinterpret_cast<void*>(&detour_draw_mask_region), original::draw_mask_region, "mask region drawing");
 		}
 		if (((fits_screen() && s.perspective_matrix != 0) || s.draw_distance_scale != 0)
 			&& create(s.calc_scene_view, reinterpret_cast<void*>(&detour_calc_scene_view), original::calc_scene_view, "ULocalPlayer::CalcSceneView")

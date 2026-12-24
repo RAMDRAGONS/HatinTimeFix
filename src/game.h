@@ -134,6 +134,10 @@ namespace game
 	using CullObjectFn = uint64_t (*)(uint8_t* culler, uint8_t** entry);
 	// FInstancedStaticMeshVertexFactoryShaderParameters::SetMesh, 0x140221670.
 	using SetInstancedMeshFn = uint64_t (*)(void* parameters, void* shader, uint8_t* mesh, int32_t element, const uint8_t* view);
+	// Queues or draws one FCanvas mask region, 0x14075A0D0. Game thread.
+	using AddMaskRegionFn = void (*)(uint8_t* canvas, const float* region);
+	// Draws a mask region into the stencil, 0x14075A4C0. Rendering thread.
+	using DrawMaskRegionFn = void (*)(uint8_t* region);
 	using FullPathFn = ue3::FString* (*)(ue3::FString* out, const ue3::FString* in); // appConvertRelativePathToFull, 0x1401119E0
 	using NameToStringFn = ue3::FString* (*)(const void* name, ue3::FString* out);  // FName::ToString, 0x140135020
 
@@ -272,6 +276,8 @@ namespace game
 		uintptr_t cull_object = 0;
 		uintptr_t set_instanced_mesh = 0;
 		uintptr_t render_sprites = 0;
+		uintptr_t add_mask_region = 0;
+		uintptr_t draw_mask_region = 0;
 		uintptr_t construct_focus_proxy = 0;
 		float* largest_sprite = nullptr;              // DepthOfFieldBokehKernelSizeUpperBound, 0x141114B0C
 		void** gsys = nullptr;                        // USystem*, 0x14113F5B0

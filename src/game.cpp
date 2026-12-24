@@ -332,6 +332,21 @@ namespace game
 			sym.create_occlusion_proxy = find_unique(text, "UAmbientOcclusionEffect::CreateSceneProxy",
 				"40 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 40 48 8B DA 48 8B F9 48 85 D2 74 ? F6 42 0C 10");
 		}
+		{
+			const uintptr_t add = find_unique(text, "FCanvas mask region", "48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 A0");
+			const uintptr_t draw = find_unique(text, "mask region drawing", "40 53 48 83 EC 50 48 8B D9 0F 29 74 24 40");
+			// cmp [rdi+6Ch], 0 to mov esi, [rdi+68h], and mov eax, [rdi+64h]
+			const uintptr_t part = find_unique(text, "FCanvas::Flush split screen part",
+				"83 7F 6C 00 0F 84 ? ? ? ? 4C 89 74 24 ? 8B 47 48 FF C8 48 98 48 8D 1C 80 48 C1 E3 04 48 03 5F 40 8B 77 68");
+			// call [rax+4D0h]
+			const uintptr_t clear = find_unique(text, "mask region clear", "48 81 EC 88 00 00 00 48 C7 44 24 40 FE FF FF FF");
+			if (add != 0 && part != 0 && sigscan::bytes_at(part + 0x35, { 0x8B, 0x47, 0x64 })
+				&& clear != 0 && sigscan::bytes_at(clear + 0x6F, { 0xFF, 0x90, 0xD0, 0x04, 0x00, 0x00 }))
+			{
+				sym.add_mask_region = add;
+				sym.draw_mask_region = draw;
+			}
+		}
 		sym.render_sprites = find_unique(text, "RenderBokehDOF", "4C 8B DC 57 41 56 41 57 48 81 EC 90 00 00 00 49 C7 43 98 FE FF FF FF");
 		sym.construct_focus_proxy = find_unique(text, "FDOFAndBloomPostProcessSceneProxy constructor",
 			"48 89 4C 24 08 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 58 48 89 6C 24 60 48 89 74 24 68 49 8B D8 48 8B F2 48 8B F9");

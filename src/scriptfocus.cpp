@@ -73,8 +73,11 @@ namespace scriptfocus
 			}
 			const uint8_t* radius = find_child(function, L"dofradius");
 			const uint8_t* distance = find_child(find_child(find_object(L"Engine.PostProcessVolume"), L"PostProcessSettings"), L"DOF_FocusDistance");
+			const uint8_t* result = find_child(function, L"ReturnValue");
+			// Mods can declare these differently, and the distance is written into the result.
 			if (!scriptcall::replaceable(function) || radius == nullptr || field<const uint8_t*>(function, ue3::structure::children) != radius
-				|| distance == nullptr)
+				|| field<int32_t>(radius, ue3::property::element_size) != sizeof(float) || distance == nullptr || result == nullptr
+				|| field<int32_t>(result, ue3::property::element_size) < field<int32_t>(distance, ue3::property::offset) + static_cast<int32_t>(sizeof(float)))
 			{
 				camera.unexpected = true;
 				logx::write("camera focus: %s.%s is not as expected; left alone", logx::narrow(camera.klass).c_str(), logx::narrow(function_name).c_str());

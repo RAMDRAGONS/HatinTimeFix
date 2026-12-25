@@ -112,12 +112,10 @@ if m:
     report('TShaderMap add pair', ok, ' '.join(hex(base + text[1] + h) for h in hits) or '0 matches')
 
 # Fixed call sites: the instruction must be there and, for calls, reach the expected function.
-modinfo = bases.get('get_mod_info_from_file')
-if modinfo:
-    ok = rd(modinfo + 0x1B4A, 2) == b'\xff\x90' and rd(modinfo + 0x1B92, 3) == b'\x41\xff\x92'
-    state = struct.unpack('<i', rd(modinfo + 0x1B4C, 4))[0]
-    install = struct.unpack('<i', rd(modinfo + 0x1B95, 4))[0]
-    ok = ok and install == state + 8
+item = bases.get('item')
+if item:
+    state = struct.unpack('<i', rd(item + 0x2, 4))[0]
+    ok = rd(item + 0x48, 3) == b'\x41\xff\x92' and struct.unpack('<i', rd(item + 0x4B, 4))[0] == state + 8
     report('ISteamUGC::GetItemState slot', ok and state // 8 in (72, 76), f'{state // 8}' + ('' if state // 8 in (72, 76) else ' (unknown to steamcache.cpp)'))
 merge = bases.get('merge_material_map')
 if merge:

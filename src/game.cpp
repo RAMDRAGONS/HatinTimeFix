@@ -157,7 +157,7 @@ namespace game
 		sym.queue_io_request = find_unique(text, "FAsyncIOSystemBase::QueueIORequest",
 			"48 8B C4 55 41 54 41 55 41 56 41 57 48 8D 68 C9 48 81 EC 90 00 00 00 48 C7 45 9F FE FF FF FF");
 		sym.update_viewport_device = find_unique(text, "D3D9 viewport device update",
-			"48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 E8 F8 FF FF 48 81 EC F0 07 00 00 48 C7 45 50 FE FF FF FF 48 89 58 10 48 89 70 18");
+			"48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 ? F8 FF FF 48 81 EC ? ? 00 00 48 C7 45 50 FE FF FF FF 48 89 58 10 48 89 70 18");
 		sym.add_shader = find_unique(text, "FShaderType::AddToShaderMaps",
 			"48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 30 48 8D 42 5C 48 89 54 24 28 48 8B FA 48 89 44 24 20 48 8D B1 88 00 00 00");
 		sym.serialize_shader_ref = find_unique(text, "operator<<(FArchive&, FShader*&)",
@@ -218,20 +218,26 @@ namespace game
 		// appFree: call the lazy GMalloc constructor, which does lea rax, FMallocTBB vftable
 		sym.malloc_tbb_vtable = reinterpret_cast<void**>(rip_operand(
 			rip_operand(reinterpret_cast<uintptr_t>(sym.app_free), 0x15, { 0xE8 }, 5, "GMalloc constructor"), 0x1C, { 0x48, 0x8D, 0x05 }, 7, "FMallocTBB vftable"));
-		// GetGameModInfoFromFile: mov r15, cs:<cached ISteamUGC>
-		sym.steam_ugc = reinterpret_cast<void**>(rip_operand(sym.get_mod_info_from_file, 0x1A6D, { 0x4C, 0x8B, 0x3D }, 7, "ISteamUGC cache"));
-		// Before the online subsystem exists the function asks SteamUGC() directly.
-		sym.steam_ugc_accessor = reinterpret_cast<void**>(rip_operand(sym.get_mod_info_from_file, 0x1AAC, { 0x48, 0x8D, 0x0D }, 7, "SteamUGC accessor"));
-		// The slots move between Steamworks interface versions, so they are taken from the
-		// game's own calls: GetItemState through rax, then GetItemInstallInfo through r10.
-		if (sym.get_mod_info_from_file != 0 && sigscan::bytes_at(sym.get_mod_info_from_file + 0x1B4A, { 0xFF, 0x90 })
-			&& sigscan::bytes_at(sym.get_mod_info_from_file + 0x1B92, { 0x41, 0xFF, 0x92 }))
+		// All in GetGameModInfoFromFile, whose code around them shifts between builds.
 		{
-			const int32_t item_state = *reinterpret_cast<const int32_t*>(sym.get_mod_info_from_file + 0x1B4C);
-			const int32_t install_info = *reinterpret_cast<const int32_t*>(sym.get_mod_info_from_file + 0x1B95);
-			if (item_state > 0 && item_state % 8 == 0 && install_info == item_state + 8)
+			// mov r15, cs:<cached ISteamUGC>
+			const uintptr_t cached = find_unique(text, "ISteamUGC cache use", "C7 45 88 01 00 00 00 4C 8B 3D ? ? ? ? EB ? C7 45 88 00 00 00 00 4C 8B 3D");
+			sym.steam_ugc = reinterpret_cast<void**>(rip_operand(cached, 0x7, { 0x4C, 0x8B, 0x3D }, 7, "ISteamUGC cache"));
+			// Before the online subsystem exists the function asks SteamUGC() directly.
+			const uintptr_t direct = find_unique(text, "SteamUGC call",
+				"48 8D 0D ? ? ? ? FF 15 ? ? ? ? 4C 8B 38 48 8D 0D ? ? ? ? FF 15 ? ? ? ? 4D 85 FF 74 ? 48 83 38 00 75 ? E8");
+			sym.steam_ugc_accessor = reinterpret_cast<void**>(rip_operand(direct, 0x0, { 0x48, 0x8D, 0x0D }, 7, "SteamUGC accessor"));
+			// The slots move between Steamworks interface versions, so they are taken from the
+			// game's own calls: GetItemState through rax, then GetItemInstallInfo through r10.
+			const uintptr_t item = find_unique(text, "ISteamUGC::GetItemState call", "FF 90 ? ? 00 00 A8 04 0F 86 ? ? ? ? BA 08 00 00 00 B9 00 02 00 00 E8");
+			if (item != 0 && sigscan::bytes_at(item + 0x48, { 0x41, 0xFF, 0x92 }))
 			{
-				sym.ugc_item_state_slot = static_cast<size_t>(item_state) / 8;
+				const int32_t item_state = *reinterpret_cast<const int32_t*>(item + 0x2);
+				const int32_t install_info = *reinterpret_cast<const int32_t*>(item + 0x4B);
+				if (item_state > 0 && item_state % 8 == 0 && install_info == item_state + 8)
+				{
+					sym.ugc_item_state_slot = static_cast<size_t>(item_state) / 8;
+				}
 			}
 		}
 		if (sym.ugc_item_state_slot == 0)
@@ -352,7 +358,7 @@ namespace game
 			"48 89 4C 24 08 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 58 48 89 6C 24 60 48 89 74 24 68 49 8B D8 48 8B F2 48 8B F9");
 		sym.largest_sprite = reinterpret_cast<float*>(rip_operand(sym.construct_focus_proxy, 0x309, { 0xF3, 0x0F, 0x10, 0x0D }, 8, "largest depth of field sprite"));
 		{
-			const uintptr_t scale = find_unique(text, "GetMaxDrawDistanceScale", "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 85 C0 74 ? F3 0F 10 83 F0 00 00 00");
+			const uintptr_t scale = find_unique(text, "GetMaxDrawDistanceScale", "40 53 48 83 EC 20 48 8B D9 E8 ? ? ? ? 85 C0 74 ? F3 0F 10 83 ? 00 00 00 F3 0F 59 43 10");
 			const uintptr_t cull = find_unique(text, "object draw distance check", "4C 8B DC 55 57 41 54 41 55 41 56 41 57 49 8D 6B A1");
 			const uintptr_t instanced = find_unique(text, "instanced mesh parameters", "48 8B C4 48 89 58 10 55 57 41 56 48 81 EC 90 00 00 00");
 			sym.system_settings = reinterpret_cast<const void*>(rip_operand(cull, 0x174, { 0x48, 0x8D, 0x0D }, 7, "GSystemSettings"));

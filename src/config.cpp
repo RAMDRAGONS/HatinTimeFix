@@ -142,6 +142,7 @@ namespace config
 			}
 		}
 		share_identical_textures = read_bool(ini, L"Textures", L"ShareIdenticalTextures", share_identical_textures);
+		stream_for_zoom = read_bool(ini, L"Textures", L"StreamForZoom", stream_for_zoom);
 		limit_loading_screen_rate = read_bool(ini, L"Engine", L"LimitLoadingScreenRate", limit_loading_screen_rate);
 		spread_cube_captures = read_bool(ini, L"Rendering", L"SpreadCubeCaptures", spread_cube_captures);
 		clean_hud_masks = read_bool(ini, L"Rendering", L"CleanHudMasks", clean_hud_masks);

@@ -353,6 +353,14 @@ namespace game
 				sym.draw_mask_region = draw;
 			}
 		}
+		{
+			const uintptr_t view = find_unique(text, "AddViewInformation", "48 8B C4 53 48 81 EC 80 00 00 00 83 3D ? ? ? ? 00");
+			// movaps xmm8, xmm3 and movaps xmm9, xmm2
+			if (view != 0 && sigscan::bytes_at(view + 0x22, { 0x44, 0x0F, 0x28, 0xC3 }) && sigscan::bytes_at(view + 0x2B, { 0x44, 0x0F, 0x28, 0xCA }))
+			{
+				sym.add_streaming_view = view;
+			}
+		}
 		sym.render_sprites = find_unique(text, "RenderBokehDOF", "4C 8B DC 57 41 56 41 57 48 81 EC 90 00 00 00 49 C7 43 98 FE FF FF FF");
 		sym.construct_focus_proxy = find_unique(text, "FDOFAndBloomPostProcessSceneProxy constructor",
 			"48 89 4C 24 08 57 48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 58 48 89 6C 24 60 48 89 74 24 68 49 8B D8 48 8B F2 48 8B F9");

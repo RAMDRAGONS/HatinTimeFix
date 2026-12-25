@@ -610,6 +610,13 @@ namespace hooks
 			return original::set_instanced_mesh(parameters, shader, mesh, element, view);
 		}
 
+		// The engine works out the size with the zoom but picks texture detail by the one without.
+		uint64_t detour_add_streaming_view(void* manager, const float* origin, float screen_size, float fov_screen_size, float boost,
+			int32_t override_location, float duration)
+		{
+			return original::add_streaming_view(manager, origin, std::max(screen_size, fov_screen_size), fov_screen_size, boost, override_location, duration);
+		}
+
 		void detour_add_mask_region(uint8_t* canvas, const float* region)
 		{
 			const hudmask::Region cut(canvas, region);
@@ -1047,6 +1054,10 @@ namespace hooks
 				"FSceneCaptureProbeCube::CaptureScene"))
 		{
 			cubecapture::install(s.capture_scene_cube);
+		}
+		if (config::stream_for_zoom && s.add_streaming_view != 0)
+		{
+			create(s.add_streaming_view, reinterpret_cast<void*>(&detour_add_streaming_view), original::add_streaming_view, "AddViewInformation");
 		}
 		if (config::clean_hud_masks && s.add_mask_region != 0 && s.draw_mask_region != 0 && hudmask::available()
 			&& create(s.add_mask_region, reinterpret_cast<void*>(&detour_add_mask_region), original::add_mask_region, "FCanvas mask region"))

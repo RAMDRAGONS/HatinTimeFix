@@ -70,6 +70,7 @@ namespace hooks
 		inline game::CullObjectFn cull_object = nullptr;
 		inline game::SetInstancedMeshFn set_instanced_mesh = nullptr;
 		inline game::ConstructFocusProxyFn construct_focus_proxy = nullptr;
+		inline game::AddStreamingViewFn add_streaming_view = nullptr;
 		inline game::AddMaskRegionFn add_mask_region = nullptr;
 		inline game::DrawMaskRegionFn draw_mask_region = nullptr;
 		inline game::PerspectiveMatrixFn perspective_matrix = nullptr;

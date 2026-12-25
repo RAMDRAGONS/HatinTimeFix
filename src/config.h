@@ -33,6 +33,7 @@ namespace config
 	inline std::vector<int> stream_texture_groups { 0, 1, 2, 3, 4, 5 };
 	inline int stream_keep_mips = 7;
 	inline int stream_pool_size_mb = 0;
+	inline bool stream_for_zoom = true;
 	inline bool load_mod_sounds_on_demand = true;
 	inline bool limit_loading_screen_rate = true;
 	inline bool spread_cube_captures = true;

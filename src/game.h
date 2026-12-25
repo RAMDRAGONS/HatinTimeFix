@@ -138,6 +138,10 @@ namespace game
 	using AddMaskRegionFn = void (*)(uint8_t* canvas, const float* region);
 	// Draws a mask region into the stencil, 0x14075A4C0. Rendering thread.
 	using DrawMaskRegionFn = void (*)(uint8_t* region);
+	// FStreamingManagerCollection::AddViewInformation, 0x1403E17F0. The sizes are the width of the
+	// view in pixels, as it is and as if zoomed in from a field of view of 90 degrees.
+	using AddStreamingViewFn = uint64_t (*)(void* manager, const float* origin, float screen_size, float fov_screen_size, float boost,
+		int32_t override_location, float duration);
 	using FullPathFn = ue3::FString* (*)(ue3::FString* out, const ue3::FString* in); // appConvertRelativePathToFull, 0x1401119E0
 	using NameToStringFn = ue3::FString* (*)(const void* name, ue3::FString* out);  // FName::ToString, 0x140135020
 
@@ -276,6 +280,7 @@ namespace game
 		uintptr_t cull_object = 0;
 		uintptr_t set_instanced_mesh = 0;
 		uintptr_t render_sprites = 0;
+		uintptr_t add_streaming_view = 0;
 		uintptr_t add_mask_region = 0;
 		uintptr_t draw_mask_region = 0;
 		uintptr_t construct_focus_proxy = 0;

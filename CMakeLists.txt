@@ -32,6 +32,7 @@ add_library(dinput8 SHARED
 	src/hooks.cpp
 	src/profiler.cpp
 	src/reflectionpatch.cpp
+	src/reflectioncapture.cpp
 	src/reflections.cpp
 	src/screenpass.cpp
 	src/occlusion.cpp

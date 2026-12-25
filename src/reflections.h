@@ -5,32 +5,34 @@
 
 struct IDirect3DDevice9;
 
-// Screen-space reflections, as in a few November 2026 builds of the experimental branch: rays
-// marched through the finished frame's color and depth replace the cube map reflection of
-// shiny materials in the next frame. Those builds shipped recompiled materials; here the
-// game's own shaders are rewritten the first time they draw. Rendering thread only.
+// Extends the game's screen-space reflections. Its materials have to be compiled for them, so
+// the shaders of all other shiny ones are rewritten the first time they draw: they sample the
+// game's reflections, and record their surfaces for its ray march. The ray march itself is
+// adjusted the same way. Rendering thread only.
 namespace reflections
 {
-	// FD3D9DynamicRHI fields.
-	constexpr size_t rhi_direct3d = 44;       // IDirect3D9*
-	constexpr size_t rhi_direct3d_ex = 52;    // IDirect3D9Ex*, null when not in use
-	constexpr size_t rhi_device = 60;         // IDirect3DDevice9*
-	constexpr size_t rhi_viewport_count = 92; // int32, the device is destroyed at 0
-
-	// Compiles the ray march and builds its noise in the background.
+	// Compiles the passes in the background.
 	void install();
 
 	// Around the game's (re)creation of its Direct3D device.
 	void before_device_update(uint8_t* rhi);
 	void after_device_update(uint8_t* rhi);
 
-	// Around the opaque base pass: mixes in the last reflections and records reflective
-	// surfaces.
+	// Around the opaque base pass.
 	void begin_base_pass(const uint8_t* scene_renderer, uint32_t group);
 	void end_base_pass();
 
-	// Around the end of the world pass, when all lights are done: translucent surfaces keep
-	// the game's shaders, then the frame is complete and the rays are marched.
+	// When all lights of the world are done: translucent surfaces keep the game's shaders.
 	void before_translucency(uint32_t group);
-	void after_translucency(const uint8_t* scene_renderer, uint32_t group);
+
+	// When a group is complete.
+	void end_group(const uint8_t* scene_renderer, uint32_t group);
+
+	// Draws the opaque base pass of a group.
+	using DrawFn = uint64_t (*)(uint8_t* scene_renderer, uint32_t group);
+
+	// Around the game's ray march, and inside it once scene color and depth can be read.
+	void begin_march(uint8_t* scene_renderer, bool before_base_pass);
+	void scene_color_resolved(DrawFn draw_base_pass);
+	void end_march();
 }

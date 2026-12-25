@@ -11,7 +11,7 @@ Fixes:
 
 Tweaks:
 - Replacements for the game's ambient occlusion and Complex depth of field
-- Screen-space reflections reimplemented from November 2026 experimental branch builds
+- The game's screen-space reflections in every level, faster, and optionally on every shiny material
 - Optional bounce light and longer draw distance
 
 You don't need any Workshop mods to use it. It is a single `dinput8.dll` placed next to the game's executable, plus a settings file. It adds one controller file to the game and does not change any existing game or mod files.
@@ -105,7 +105,7 @@ These change how the game looks, by choice rather than to fix something.
 
 - Replaces the game's ambient occlusion with a more accurate version without grain or dark outlines. It is also faster at the High setting. Some levels turn it off, so there is also an option, off by default, to force it on in every level.
 - Replaces the game's Complex depth of field with one that costs about the same however large the blur is. Things in front also blur over what is behind them.
-- Brings back the screen-space reflections that a few experimental builds had in November 2026: shiny surfaces mirror what is on screen. It applies to every material that uses the game's cube map reflections, in mods too, so some places reflect that never did in those builds.
+- Extends the game's screen-space reflections, which mirror what is on screen. They work in every level instead of only in those that turn them on, and cost less, because no work is done where nothing is reflective. There is also an option, off by default, to show them on every shiny material, mods included, instead of only on those made for them. This needs a build of the game with a Reflection Quality setting (the experimental branch, since December 25, 2026).
 - Optional bounce light, off by default: colors spread from lit surfaces to what is next to them, so a red wall tints the floor in front of it.
 - Optional longer draw distance, off by default: multiplies the game's setting beyond what the menu offers.
 
@@ -117,8 +117,13 @@ Settings people most often change:
 
 | Setting | What it does |
 |---|---|
-| `[Reflections] Quality` | `0` off, `1` Low, `2` High, `3` Very High (default). Can be changed while the game runs. |
-| `[Reflections] Rays`, `Steps` | Heavier reflections for fast GPUs. `0` (default) uses what the quality level has. |
+| `[Reflections] AllLevels` | On by default. Allows the game's screen-space reflections in every level. `0` leaves them to levels that turn them on, which the game's own levels do not. Can be changed while the game runs. |
+| `[Reflections] AllMaterials` | Off by default. Shows them on every shiny material, mods included, instead of only on materials made for them. Can be changed while the game runs. |
+| `[Reflections] CurrentSurfaces` | On by default, only used with `AllMaterials`. Draws shiny surfaces one more time each frame so their reflections do not lag a frame behind. `0` saves that work. Can be changed while the game runs. |
+| `[Reflections] CurrentColors` | On by default. Keeps reflections from getting outlines or flickering while the camera turns. Can be changed while the game runs. |
+| `[Reflections] Smooth`, `PassBehind`, `SharpContacts` | On by default. Smooth out the grain of reflections on rough surfaces, close the gaps that thin objects leave in them, and keep surfaces from reflecting their own glow where they touch other things. Can be changed while the game runs. |
+| `[Reflections] VarySteps` | Off by default. Turns the coarse stairs at the edges of reflections into fine grain. Can be changed while the game runs. |
+| `[Reflections] Steps`, `Rays`, `Height` | Adjust quality and cost beyond the game's setting. `0` (default) uses the game's. Can be changed while the game runs. |
 | `[AmbientOcclusion] Method` | `0` the game's own, `1` XeGTAO (default), `2` GT-VBAO, which handles fences and other thin things better at about 1.3 times the cost. Can be changed while the game runs. |
 | `[AmbientOcclusion] AllLevels` | Off by default. Turns ambient occlusion on in levels that disable it. |
 | `[BounceLight] Enabled` | Off by default. Adds light that surfaces pass on to each other, which changes the look of the game. Needs the game's Ambient Occlusion setting to be on. Can be changed while the game runs. |
@@ -138,7 +143,7 @@ The `[Profile]` and `[Census]` sections are diagnostics for finding slow spots. 
 
 - **Mod textures look blurry for a moment** when they first come into view, while their sharper versions load. Turn off `[Textures] StreamModTextures` if this bothers you, at the cost of more video memory.
 - **A short hitch the first time a mod's music track plays**, while it is read from disk. Turn off `[Sounds] LoadModSoundsOnDemand` to load all mod sound at startup as before.
-- **Reflections only show what is on screen.** They fade to the game's fixed reflections near the screen edges and for anything hidden from view. Lower `[Reflections] Quality`, or set it to `0`, if they cost too much performance.
+- **Reflections only show what is on screen.** They fade to the game's fixed reflections near the screen edges and for anything hidden from view. Lower the game's Reflection Quality setting, or turn it off, if they cost too much performance.
 - **Ambient occlusion is less clean with MSAA anti-aliasing**, because the depth buffer cannot be read directly then. FXAA does not have this problem.
 - **After a game update** some fixes may switch themselves off. `HatinTimeFix.log` lists what could not be found.
 
@@ -190,7 +195,6 @@ Each pattern should report `1 match`.
 
 ## Credits
 
-- Gears for Breakfast, whose reflection shader from the experimental branch the `[Reflections]` feature is based on.
 - [XeGTAO](https://github.com/GameTechDev/XeGTAO) by Intel, which the ambient occlusion is ported from (MIT license).
 - [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu, for function hooking (BSD 2-clause license).
 - [mimalloc](https://github.com/microsoft/mimalloc) by Microsoft, for the optional allocator (MIT license).

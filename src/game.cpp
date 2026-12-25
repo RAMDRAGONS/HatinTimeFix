@@ -309,18 +309,51 @@ namespace game
 		sym.perspective_matrix = rip_operand(sym.calc_scene_view, 0x68D, { 0xE8 }, 5, "FPerspectiveMatrix constructor");
 		sym.render_base_pass = find_unique(text, "FSceneRenderer::RenderDPGBasePass",
 			"48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 41 56 48 83 EC 30 45 33 F6 8B F2 48 8B D9 41 8B EE 44 39 71 74 7E ? "
-			"48 89 7C 24 40 0F 1F 44 00 00 48 63 C5 8B D6 48 8B CB 48 8D 3C 80 48 C1 E7 0A 48 03 7B 6C");
+			"48 89 7C 24 40 0F 1F 44 00 00 48 63 C5 8B D6");
+		{
+			// Whether to draw screen-space reflections: SSRQuality > 0 and the level allows it.
+			// Not every build has them, so not finding it is no fault.
+			sigscan::Pattern pattern;
+			sigscan::parse("48 83 EC 28 83 3D ? ? ? ? 00 7E ? 48 8B 0D ? ? ? ? 48 85 C9 74 ? 33 D2 E8 ? ? ? ? 48 85 C0 74 ? 48 8B C8 E8 ? ? ? ? 85 C0 74 ? "
+						   "B8 01 00 00 00 48 83 C4 28 C3",
+				pattern);
+			const std::vector<size_t> hits = sigscan::find_all(text.data, text.size, pattern);
+			if (hits.size() == 1)
+			{
+				const uintptr_t enabled = reinterpret_cast<uintptr_t>(text.data) + hits[0];
+				sym.reflections_enabled = reinterpret_cast<ReflectionsEnabledFn>(enabled);
+				sym.level_reflects = rip_operand(enabled, 0x28, { 0xE8 }, 5, "level allows reflections");
+				const uintptr_t march = find_unique(text, "reflection ray march",
+					"48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC F0 00 00 00 48 C7 45 F7 FE FF FF FF 48 89 58 18");
+				sym.reflection_height = reinterpret_cast<float*>(rip_operand(march, 0x65, { 0x4C, 0x8D, 0x05 }, 7, "ScreenSpaceReflectionHeight"));
+				sym.scene_targets = reinterpret_cast<const uint8_t*>(rip_operand(march, 0x1AB, { 0x48, 0x8D, 0x0D }, 7, "GSceneRenderTargets"));
+				sym.resolve_scene_color = rip_operand(march, 0x1B2, { 0xE8 }, 5, "scene color resolve");
+				// The base pass multiplies the view index by sizeof(FViewInfo): imul rdi, rax, size
+				if (sym.render_base_pass != 0 && sigscan::bytes_at(sym.render_base_pass + 0x35, { 0x48, 0x69, 0xF8 }))
+				{
+					sym.view_size = *reinterpret_cast<const uint32_t*>(sym.render_base_pass + 0x38);
+				}
+				if (sym.view_size != 0 && sym.reflection_height != nullptr && sym.scene_targets != nullptr && sym.resolve_scene_color != 0)
+				{
+					sym.march_reflections = march;
+				}
+			}
+			else
+			{
+				logx::write("  this build has no screen-space reflections");
+			}
+		}
 		sym.render_group_end = find_unique(text, "FSceneRenderer::RenderDPGEnd",
 			"48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 70");
 		{
-			// Its operands are the FViewInfo offsets that reflections read.
+			// Its operands are the FViewInfo offsets that ambient occlusion reads.
 			const uintptr_t view_parameters = find_unique(text, "FD3D9DynamicRHI::SetViewParameters",
 				"48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 70 F3 0F 10 82 D0 02 00 00");
 			if (view_parameters == 0 || !sigscan::bytes_at(view_parameters + 0x5A, { 0xF3, 0x0F, 0x10, 0x82, 0xFC, 0x03, 0x00, 0x00 })
 				|| !sigscan::bytes_at(view_parameters + 0x163, { 0x4C, 0x8D, 0x83, 0x50, 0x05, 0x00, 0x00 })
 				|| !sigscan::bytes_at(view_parameters + 0x180, { 0x4C, 0x8D, 0x83, 0x60, 0x05, 0x00, 0x00 }))
 			{
-				logx::write("FViewInfo is not laid out as expected; no reflections");
+				logx::write("FViewInfo is not laid out as expected; no ambient occlusion or depth of field");
 				sym.render_base_pass = 0;
 			}
 		}

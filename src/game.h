@@ -110,6 +110,10 @@ namespace game
 	// FSceneRenderer::RenderDPGBasePass, 0x140825CB0, and RenderDPGEnd, 0x1408268F0: the opaque
 	// base pass, and decals, fog and translucency after the lights.
 	using RenderBasePassFn = uint64_t (*)(uint8_t* scene_renderer, uint32_t group);
+	using LevelReflectsFn = int32_t (*)(void* world_info);
+	using ReflectionsEnabledFn = int32_t (*)();
+	using MarchReflectionsFn = uint64_t (*)(uint8_t* scene_renderer, uint32_t group, int32_t before_base_pass);
+	using ResolveSceneColorFn = uint64_t (*)(uint8_t* scene_targets);
 	using RenderGroupEndFn = uint64_t (*)(uint8_t* scene_renderer, uint32_t group, int32_t is_last, int32_t velocities);
 	// FAmbientOcclusionSceneProxy::Render, 0x1407BDF10, and the globals that turn it off.
 	using RenderOcclusionFn = uint64_t (*)(uint8_t* proxy, void* scene, uint32_t group, uint8_t* view);
@@ -267,6 +271,15 @@ namespace game
 		uintptr_t calc_scene_view = 0;
 		uintptr_t perspective_matrix = 0;
 		uintptr_t render_base_pass = 0;
+
+		// The game's screen-space reflections; not in every build.
+		uintptr_t level_reflects = 0; // reads WorldInfo.bAllowSSR
+		ReflectionsEnabledFn reflections_enabled = nullptr; // SSRQuality > 0 and the level allows it
+		uintptr_t march_reflections = 0;
+		uintptr_t resolve_scene_color = 0;
+		const uint8_t* scene_targets = nullptr; // GSceneRenderTargets
+		float* reflection_height = nullptr;
+		size_t view_size = 0; // sizeof(FViewInfo)
 		uintptr_t render_group_end = 0;
 		uintptr_t render_occlusion = 0;
 		uintptr_t create_occlusion_proxy = 0;

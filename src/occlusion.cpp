@@ -45,7 +45,6 @@ namespace occlusion
 		constexpr Samples level_defaults[] = { { 3, 4 }, { 2, 3 }, { 2, 2 } };
 		constexpr Samples bounce_defaults[] = { { 2, 8 }, { 2, 6 }, { 1, 6 } };
 
-		constexpr D3DFORMAT depth_texture_format = static_cast<D3DFORMAT>(MAKEFOURCC('I', 'N', 'T', 'Z'));
 		constexpr int depth_levels = 5;
 
 		// The share of the radius over which occlusion fades out.
@@ -220,7 +219,7 @@ namespace occlusion
 		{
 			D3DSURFACE_DESC desc {};
 			IDirect3DTexture9* texture = nullptr;
-			if (scene_depth == nullptr || FAILED(scene_depth->GetDesc(&desc)) || desc.Format != depth_texture_format || desc.Width != color.Width
+			if (scene_depth == nullptr || FAILED(scene_depth->GetDesc(&desc)) || desc.Format != screenpass::depth_texture_format || desc.Width != color.Width
 				|| desc.Height != color.Height || FAILED(scene_depth->GetContainer(__uuidof(IDirect3DTexture9), reinterpret_cast<void**>(&texture))))
 			{
 				return nullptr;
@@ -248,10 +247,10 @@ namespace occlusion
 		HRESULT STDMETHODCALLTYPE detour_create_depth_stencil_surface(IDirect3DDevice9* self, UINT surface_width, UINT surface_height, D3DFORMAT format,
 			D3DMULTISAMPLE_TYPE samples, DWORD sample_quality, BOOL discard, IDirect3DSurface9** surface, HANDLE* shared)
 		{
-			if (self == device && config::occlusion_method != 0 && format == D3DFMT_D24S8 && samples == D3DMULTISAMPLE_NONE && surface != nullptr && shared == nullptr)
+			if (self == device && (config::occlusion_method != 0 || config::reflections_in_all_levels) && format == D3DFMT_D24S8 && samples == D3DMULTISAMPLE_NONE && surface != nullptr && shared == nullptr)
 			{
 				IDirect3DTexture9* texture = nullptr;
-				if (SUCCEEDED(device->CreateTexture(surface_width, surface_height, 1, D3DUSAGE_DEPTHSTENCIL, depth_texture_format, D3DPOOL_DEFAULT, &texture, nullptr)))
+				if (SUCCEEDED(device->CreateTexture(surface_width, surface_height, 1, D3DUSAGE_DEPTHSTENCIL, screenpass::depth_texture_format, D3DPOOL_DEFAULT, &texture, nullptr)))
 				{
 					// The surface keeps its texture alive.
 					const HRESULT result = texture->GetSurfaceLevel(0, surface);

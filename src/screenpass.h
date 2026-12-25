@@ -35,6 +35,9 @@ namespace screenpass
 		void copy_level(IDirect3DDevice9* device, UINT level, IDirect3DSurface9* source) const;
 	};
 
+	// A depth buffer that shaders can read.
+	constexpr D3DFORMAT depth_texture_format = static_cast<D3DFORMAT>(MAKEFOURCC('I', 'N', 'T', 'Z'));
+
 	struct Define
 	{
 		const char* name;

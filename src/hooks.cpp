@@ -484,28 +484,23 @@ namespace hooks
 		{
 			profiler::Phase phase("D3D9 viewport device update (the first one creates every render resource)");
 			auto* rhi = static_cast<uint8_t*>(viewport);
-			const bool reflect = original::render_group_end != nullptr;
-			if (reflect)
-			{
-				reflections::before_device_update(rhi);
-			}
-			if (*reinterpret_cast<const int32_t*>(rhi + reflections::rhi_viewport_count) == 0)
+			if (*reinterpret_cast<const int32_t*>(rhi + ue3::rhi_device::viewport_count) == 0)
 			{
 				occlusion::device_changed(nullptr);
 				dof::device_changed(nullptr);
 				gpupasses::device_changed(nullptr);
 			}
+			if (original::march_reflections != nullptr)
+			{
+				reflections::before_device_update(rhi);
+			}
 			if (original::render_occlusion != nullptr)
 			{
-				occlusion::before_device_creation(*reinterpret_cast<IDirect3D9**>(rhi + reflections::rhi_direct3d),
-					*reinterpret_cast<IDirect3D9Ex**>(rhi + reflections::rhi_direct3d_ex));
+				occlusion::before_device_creation(*reinterpret_cast<IDirect3D9**>(rhi + ue3::rhi_device::direct3d),
+					*reinterpret_cast<IDirect3D9Ex**>(rhi + ue3::rhi_device::direct3d_ex));
 			}
 			const uint64_t result = original::update_viewport_device(viewport);
-			if (reflect)
-			{
-				reflections::after_device_update(rhi);
-			}
-			auto* device = *reinterpret_cast<IDirect3DDevice9**>(rhi + reflections::rhi_device);
+			auto* device = *reinterpret_cast<IDirect3DDevice9**>(rhi + ue3::rhi_device::device);
 			if (original::render_occlusion != nullptr)
 			{
 				occlusion::device_changed(device);
@@ -513,6 +508,10 @@ namespace hooks
 			if (original::render_sprites != nullptr)
 			{
 				dof::device_changed(device);
+			}
+			if (original::march_reflections != nullptr)
+			{
+				reflections::after_device_update(rhi);
 			}
 			gpupasses::device_changed(device);
 			return result;
@@ -532,8 +531,28 @@ namespace hooks
 		{
 			reflections::before_translucency(group);
 			const uint64_t result = original::render_group_end(scene_renderer, group, is_last, velocities);
-			reflections::after_translucency(scene_renderer, group);
+			reflections::end_group(scene_renderer, group);
 			occlusion::end_group(group);
+			return result;
+		}
+
+		int32_t detour_level_reflects(void* world_info)
+		{
+			return config::reflections_in_all_levels ? 1 : original::level_reflects(world_info);
+		}
+
+		uint64_t detour_march_reflections(uint8_t* scene_renderer, uint32_t group, int32_t before_base_pass)
+		{
+			reflections::begin_march(scene_renderer, before_base_pass != 0);
+			const uint64_t result = original::march_reflections(scene_renderer, group, before_base_pass);
+			reflections::end_march();
+			return result;
+		}
+
+		uint64_t detour_resolve_scene_color(uint8_t* scene_targets)
+		{
+			const uint64_t result = original::resolve_scene_color(scene_targets);
+			reflections::scene_color_resolved(original::render_base_pass);
 			return result;
 		}
 
@@ -1120,12 +1139,21 @@ namespace hooks
 			create(s.load_map, reinterpret_cast<void*>(&detour_load_map), original::load_map, "UGameEngine::LoadMap");
 			create(s.collect_garbage, reinterpret_cast<void*>(&detour_collect_garbage), original::collect_garbage, "UObject::CollectGarbage");
 		}
-		const bool reflect = s.update_viewport_device != 0 && s.render_base_pass != 0 && s.render_group_end != 0
+		if (s.level_reflects != 0)
+		{
+			create(s.level_reflects, reinterpret_cast<void*>(&detour_level_reflects), original::level_reflects, "level allows reflections");
+		}
+		const bool effects = s.update_viewport_device != 0 && s.render_base_pass != 0 && s.render_group_end != 0
 			&& create(s.render_base_pass, reinterpret_cast<void*>(&detour_render_base_pass), original::render_base_pass, "FSceneRenderer::RenderDPGBasePass")
 			&& create(s.render_group_end, reinterpret_cast<void*>(&detour_render_group_end), original::render_group_end, "FSceneRenderer::RenderDPGEnd");
-		if (reflect)
+		if (effects)
 		{
-			reflections::install();
+			if (s.march_reflections != 0
+				&& create(s.resolve_scene_color, reinterpret_cast<void*>(&detour_resolve_scene_color), original::resolve_scene_color, "scene color resolve")
+				&& create(s.march_reflections, reinterpret_cast<void*>(&detour_march_reflections), original::march_reflections, "reflection ray march"))
+			{
+				reflections::install();
+			}
 			if (s.render_occlusion != 0
 				&& create(s.render_occlusion, reinterpret_cast<void*>(&detour_render_occlusion), original::render_occlusion, "FAmbientOcclusionSceneProxy::Render"))
 			{
@@ -1137,7 +1165,7 @@ namespace hooks
 				}
 			}
 		}
-		if (reflect && s.render_sprites != 0 && s.construct_focus_proxy != 0 && s.largest_sprite != nullptr
+		if (effects && s.render_sprites != 0 && s.construct_focus_proxy != 0 && s.largest_sprite != nullptr
 			&& create(s.render_sprites, reinterpret_cast<void*>(&detour_render_sprites), original::render_sprites, "RenderBokehDOF"))
 		{
 			dof::install();
@@ -1153,7 +1181,7 @@ namespace hooks
 				create(s.set_instanced_mesh, reinterpret_cast<void*>(&detour_set_instanced_mesh), original::set_instanced_mesh, "instanced mesh parameters");
 			}
 		}
-		if ((config::profile || reflect) && s.update_viewport_device != 0)
+		if ((config::profile || effects) && s.update_viewport_device != 0)
 		{
 			create(s.update_viewport_device, reinterpret_cast<void*>(&detour_update_viewport_device), original::update_viewport_device, "D3D9 viewport device update");
 		}

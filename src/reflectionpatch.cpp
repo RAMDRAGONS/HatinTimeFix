@@ -25,7 +25,9 @@ namespace reflectionpatch
 			op_dp4 = 9,
 			op_min = 10,
 			op_max = 11,
+			op_log = 15,
 			op_lrp = 18,
+			op_frc = 19,
 			op_call = 25,
 			op_callnz = 26,
 			op_loop = 27,
@@ -48,6 +50,7 @@ namespace reflectionpatch
 			op_texkill = 65,
 			op_def = 81,
 			op_cmp = 88,
+			op_dp2add = 90,
 			op_setp = 94,
 			op_texldl = 95,
 			op_breakp = 96,
@@ -58,11 +61,23 @@ namespace reflectionpatch
 			type_temp = 0,
 			type_input = 1,
 			type_const = 2,
+			type_const_int = 7,
 			type_color_out = 8,
 			type_sampler = 10,
+			type_misc = 17,
 		};
 
+		// Of op_ifc and op_breakc.
+		constexpr uint32_t compare_equal = 2u << 16;
+		constexpr uint32_t compare_at_least = 3u << 16;
+		constexpr uint32_t compare_less = 4u << 16;
+		constexpr uint32_t compare_not_equal = 5u << 16;
+		constexpr uint32_t compare_mask = 7u << 16;
+
 		constexpr uint32_t swizzle_xyzw = 0xE4;
+		constexpr uint32_t swizzle_xyxx = 0x04;
+		constexpr uint32_t swizzle_xyxy = 0x44;
+		constexpr uint32_t swizzle_zwzw = 0xEE;
 		constexpr uint32_t modifier_negate = 1;
 		constexpr uint32_t modifier_abs = 11;
 		constexpr uint32_t result_saturate = 1;
@@ -317,94 +332,428 @@ namespace reflectionpatch
 		private:
 			std::vector<uint32_t>& out_;
 		};
+
+		struct Shader
+		{
+			std::vector<Instruction> instructions;
+			std::map<std::string, Symbol> symbols;
+			size_t end = 0; // of the code, in words
+		};
+
+		bool parse(const uint32_t* code, size_t words, Shader& out)
+		{
+			auto& [instructions, symbols, end] = out;
+			if (words < 2 || code[0] != version_ps_3_0)
+			{
+				return false;
+			}
+			for (size_t at = 1; at < words;)
+			{
+				const uint32_t token = code[at];
+				if (token == end_token)
+				{
+					end = at;
+					break;
+				}
+				const uint32_t opcode = token & 0xFFFF;
+				const size_t length = opcode == comment_opcode ? (token >> 16) & 0x7FFF : (token >> 24) & 15;
+				if (at + 1 + length >= words)
+				{
+					return false;
+				}
+				if (opcode == comment_opcode)
+				{
+					if (length > 1 && std::memcmp(code + at + 1, "CTAB", 4) == 0
+						&& !read_symbols(reinterpret_cast<const uint8_t*>(code + at + 2), (length - 1) * 4, symbols))
+					{
+						return false;
+					}
+				}
+				else
+				{
+					if (has_destination(opcode) && length == 0)
+					{
+						return false;
+					}
+					instructions.push_back({ at, opcode, static_cast<uint32_t>(length), code + at + 1, 0, false });
+				}
+				at += 1 + length;
+			}
+			if (end == 0)
+			{
+				return false;
+			}
+
+			uint32_t depth = 0;
+			uint32_t loops = 0;
+			for (Instruction& ins : instructions)
+			{
+				switch (ins.opcode)
+				{
+				case op_loop:
+				case op_rep:
+					++loops;
+					[[fallthrough]];
+				case op_if:
+				case op_ifc:
+					++depth;
+					break;
+				case op_endloop:
+				case op_endrep:
+					if (loops == 0)
+					{
+						return false;
+					}
+					--loops;
+					[[fallthrough]];
+				case op_endif:
+					if (depth == 0)
+					{
+						return false;
+					}
+					--depth;
+					break;
+				case op_call:
+				case op_callnz:
+				case op_label:
+				case op_ret:
+					return false;
+				default:
+					break;
+				}
+				ins.depth = depth;
+				ins.in_loop = loops != 0;
+			}
+			return true;
+		}
+
+		struct Usage
+		{
+			uint32_t samplers = 0; // bits
+			uint32_t last_temp = 0;
+			uint32_t last_const = 0;
+			size_t first_code = 0; // instruction after the declarations
+			bool more_outputs = false; // than the first color
+		};
+
+		Usage find_usage(const Shader& shader)
+		{
+			Usage usage;
+			usage.first_code = shader.instructions.size();
+			for (size_t i = 0; i < shader.instructions.size(); ++i)
+			{
+				const Instruction& ins = shader.instructions[i];
+				if (ins.opcode == op_dcl)
+				{
+					if (ins.length >= 2 && register_type(ins.operands[1]) == type_sampler)
+					{
+						usage.samplers |= 1u << (register_number(ins.operands[1]) & 15);
+					}
+					continue;
+				}
+				if (ins.opcode == op_def)
+				{
+					usage.last_const = std::max(usage.last_const, register_number(ins.operands[0]));
+					continue;
+				}
+				if (ins.opcode == op_defi || ins.opcode == op_defb)
+				{
+					continue;
+				}
+				usage.first_code = std::min(usage.first_code, i);
+				for (uint32_t k = 0; k < ins.length; ++k)
+				{
+					const uint32_t type = register_type(ins.operands[k]);
+					if (type == type_temp)
+					{
+						usage.last_temp = std::max(usage.last_temp, register_number(ins.operands[k]));
+					}
+					else if (type == type_const)
+					{
+						usage.last_const = std::max(usage.last_const, register_number(ins.operands[k]));
+					}
+					else if (type == type_color_out && register_number(ins.operands[k]) != 0)
+					{
+						usage.more_outputs = true;
+					}
+				}
+			}
+			for (const auto& [name, symbol] : shader.symbols)
+			{
+				if (symbol.set == 2 && symbol.count != 0)
+				{
+					usage.last_const = std::max(usage.last_const, symbol.first + symbol.count - 1);
+				}
+			}
+			return usage;
+		}
+
+		// Drops the color of a patched shader and puts the surface in its place.
+		std::vector<uint32_t> keep_surface(const std::vector<uint32_t>& code)
+		{
+			Shader shader;
+			if (!parse(code.data(), code.size(), shader))
+			{
+				return {};
+			}
+			std::vector<uint32_t> out;
+			size_t copied = 0;
+			for (const Instruction& ins : shader.instructions)
+			{
+				if (!has_destination(ins.opcode) || register_type(ins.operands[0]) != type_color_out)
+				{
+					continue;
+				}
+				out.insert(out.end(), code.begin() + copied, code.begin() + ins.at);
+				copied = ins.at;
+				if (register_number(ins.operands[0]) == 0)
+				{
+					copied += 1 + ins.length;
+				}
+				else
+				{
+					out.push_back(code[ins.at]);
+					out.push_back(dst(type_color_out, 0));
+					copied += 2;
+				}
+			}
+			out.insert(out.end(), code.begin() + copied, code.end());
+			return out;
+		}
+
+		// Drops the color of a patched shader, and turns the surface it has before `shaded` into
+		// what the game's own reflective materials write: normal and roughness.
+		std::vector<uint32_t> keep_normal(const std::vector<uint32_t>& code, size_t shaded, uint32_t surface)
+		{
+			Shader shader;
+			if (!parse(code.data(), code.size(), shader))
+			{
+				return {};
+			}
+			const Usage usage = find_usage(shader);
+			const uint32_t normal = surface + 1;
+			const uint32_t work = surface + 2;
+			const auto temp = [](uint32_t number, uint32_t swizzle = swizzle_xyzw, uint32_t modifier = 0) { return src(type_temp, number, swizzle, modifier); };
+			const auto constant = [](Constant which, uint32_t swizzle = swizzle_xyzw) { return src(type_const, first_constant + which, swizzle); };
+
+			std::vector<uint32_t> out(code.begin(), code.begin() + shader.instructions[usage.first_code].at);
+			Writer writer(out);
+			bool declared = false;
+			for (size_t i = 0; i < usage.first_code; ++i)
+			{
+				const Instruction& ins = shader.instructions[i];
+				if (ins.opcode == op_dcl && ins.length >= 2 && register_type(ins.operands[1]) == type_misc && register_number(ins.operands[1]) == 0)
+				{
+					out[ins.at + 2] |= 3u << 16;
+					declared = true;
+				}
+			}
+			if (!declared)
+			{
+				writer.emit(op_dcl, 0x80000000u, dst(type_misc, 0, 3));
+			}
+			size_t copied = shader.instructions[usage.first_code].at;
+			for (size_t i = usage.first_code; i < shader.instructions.size() && shader.instructions[i].at < shaded; ++i)
+			{
+				const Instruction& ins = shader.instructions[i];
+				if (has_destination(ins.opcode) && register_type(ins.operands[0]) == type_color_out)
+				{
+					out.insert(out.end(), code.begin() + copied, code.begin() + ins.at);
+					copied = ins.at + 1 + ins.length;
+				}
+			}
+			out.insert(out.end(), code.begin() + copied, code.begin() + shaded);
+
+			// roughness = (level / 10)^0.8. Too rough ones are left out, and so are pixels without
+			// a surface, whose level is above any real one.
+			writer.emit(op_mul, dst(type_temp, work, 1), temp(surface, all(3)), constant(constant_numbers, all(2)));
+			writer.emit(op_pow, dst(type_temp, normal, 8), temp(work, all(0), modifier_abs), constant(constant_numbers, all(3)));
+			writer.emit(op_mad, dst(type_temp, work), temp(normal, all(3)), constant(constant_fade, all(0)), constant(constant_fade, all(1)));
+			writer.emit(op_texkill, dst(type_temp, work));
+
+			// The normal is halfway between the reflection and the way back to the camera.
+			writer.emit(op_nrm, dst(type_temp, work, 7), temp(surface));
+			writer.emit(op_dp3, dst(type_temp, normal, 1), temp(work), constant(constant_view_x));
+			writer.emit(op_dp3, dst(type_temp, normal, 2), temp(work), constant(constant_view_y));
+			writer.emit(op_dp3, dst(type_temp, normal, 4), temp(work), constant(constant_view_z));
+			writer.emit(op_mov, dst(type_temp, work, 3), src(type_misc, 0));
+			writer.emit(op_mad, dst(type_temp, work, 3), temp(work), constant(constant_view_pixel), constant(constant_view_pixel, swizzle_zwzw));
+			writer.emit(op_mov, dst(type_temp, work, 4), constant(constant_fade, all(1)));
+			writer.emit(op_nrm, dst(type_temp, surface, 7), temp(work));
+			writer.emit(op_add, dst(type_temp, normal, 7), temp(normal), temp(surface, swizzle_xyzw, modifier_negate));
+			writer.emit(op_add, dst(type_temp, normal, 4), temp(normal, all(2)), constant(constant_view_z, all(3)));
+			writer.emit(op_nrm, dst(type_temp, work, 7), temp(normal));
+			writer.emit(op_mov, dst(type_temp, work, 8), temp(normal, all(3)));
+			writer.emit(op_mad, dst(type_temp, work), temp(work), constant(constant_view_x, all(3)), constant(constant_view_x, all(3)));
+			writer.emit(op_mov, dst(type_color_out, 0), temp(work));
+			out.push_back(end_token);
+			return out;
+		}
+
+		bool is_scalar(uint32_t token)
+		{
+			const uint32_t swizzle = (token >> 16) & 0xFF;
+			return register_type(token) == type_temp && source_modifier(token) == 0 && swizzle == all(swizzle & 3);
+		}
+
+		// What the game's loop over the steps of a ray keeps in which register, as source operands.
+		struct Steps
+		{
+			uint32_t counter = 0;   // of the current step, from 1
+			uint32_t limit = 0;     // number of steps
+			uint32_t inverse = 0;   // 1 / limit
+			uint32_t ray = 0;       // xy: texture coordinates from start to end
+			uint32_t depth = 0;     // change of 1 / depth from start to end
+			uint32_t start = 0;     // 1 / depth at the start
+			uint32_t result = 0;    // register with 0 while searching or 1 for a hit, and where: from, to, thickness
+			size_t guard = 0;       // the branch around a step, right after the counting
+		};
+
+		bool find_steps(const std::vector<Instruction>& code, size_t loop, size_t end, Steps& out)
+		{
+			// counter += 1; if (hit is not found and counter <= limit) { t = inverse * counter; ...
+			if (loop + 2 >= end || code[loop + 1].opcode != op_add || code[loop + 2].opcode != op_add || !is_scalar(code[loop + 1].operands[1]))
+			{
+				return false;
+			}
+			out.counter = code[loop + 1].operands[1];
+			const auto same = [](uint32_t a, uint32_t b) { return (a & ~0x0F000000u) == (b & ~0x0F000000u); };
+			const auto writes = [](uint32_t destination, uint32_t source) {
+				return register_type(destination) == type_temp && register_number(destination) == register_number(source)
+					&& write_mask(destination) == 1u << ((source >> 16) & 3);
+			};
+			const bool swapped = same(code[loop + 2].operands[1], out.counter);
+			const uint32_t subtracted = code[loop + 2].operands[swapped ? 1 : 2];
+			out.limit = code[loop + 2].operands[swapped ? 2 : 1];
+			if (!writes(code[loop + 1].operands[0], out.counter) || !is_scalar(out.limit) || !same(subtracted, out.counter)
+				|| source_modifier(subtracted) != modifier_negate)
+			{
+				return false;
+			}
+			for (out.guard = loop + 1; out.guard < end && !is_flow(code[out.guard].opcode); ++out.guard)
+			{
+			}
+			size_t i = out.guard + 1;
+			if (i + 1 >= end || code[out.guard].opcode != op_ifc || code[i].opcode != op_mul || !is_scalar(code[i].operands[1])
+				|| !same(code[i].operands[2], out.counter))
+			{
+				return false;
+			}
+			out.inverse = code[i].operands[1];
+			const uint32_t t = code[i].operands[0];
+			const auto is_t = [&](uint32_t token) { return is_scalar(token) && writes(t, token); };
+			for (++i; i < end && !is_flow(code[i].opcode); ++i)
+			{
+				const Instruction& ins = code[i];
+				if (ins.opcode != op_mad)
+				{
+					continue;
+				}
+				const uint32_t other = is_t(ins.operands[1]) ? ins.operands[2] : is_t(ins.operands[2]) ? ins.operands[1] : 0;
+				if (other == 0 || register_type(other) != type_temp || source_modifier(other) != 0)
+				{
+					continue;
+				}
+				if (out.ray == 0 && register_type(ins.operands[3]) == type_input && write_mask(ins.operands[0]) == 3
+					&& ((other >> 16) & 15) == (swizzle_xyzw & 15) && ((ins.operands[3] >> 16) & 15) == (swizzle_xyzw & 15))
+				{
+					out.ray = other;
+				}
+				else if (out.depth == 0 && is_scalar(other) && is_scalar(ins.operands[3]))
+				{
+					out.depth = other;
+					out.start = ins.operands[3];
+				}
+			}
+			if (out.ray == 0 || out.depth == 0)
+			{
+				return false;
+			}
+			// Whether there is a hit yet decides about a step, and its ends start the halvings.
+			for (size_t k = loop + 1; k < out.guard; ++k)
+			{
+				const uint32_t found = code[k].operands[1];
+				if (code[k].opcode == op_cmp && register_type(found) == type_temp && source_modifier(found) == modifier_negate
+					&& ((found >> 16) & 0xFF) == all(0))
+				{
+					out.result = register_number(found);
+				}
+			}
+			bool has_ends = false;
+			for (size_t k = end; k-- > loop && !is_flow(code[k].opcode);)
+			{
+				has_ends = has_ends
+					|| (code[k].opcode == op_mov && write_mask(code[k].operands[0]) == 3 && register_type(code[k].operands[1]) == type_temp
+						&& register_number(code[k].operands[1]) == out.result && ((code[k].operands[1] >> 16) & 15) == 9);
+			}
+			if (!has_ends)
+			{
+				return false;
+			}
+			// All but the counter and the result have to stay the same from step to step.
+			for (size_t k = loop + 1; k < end && code[k].depth >= code[loop].depth; ++k)
+			{
+				if (code[k].opcode == op_endrep && code[k].depth + 1 == code[loop].depth)
+				{
+					break;
+				}
+				if (!has_destination(code[k].opcode) || register_type(code[k].operands[0]) != type_temp)
+				{
+					continue;
+				}
+				const uint32_t number = register_number(code[k].operands[0]);
+				const uint32_t mask = write_mask(code[k].operands[0]);
+				for (const uint32_t kept : { out.limit, out.inverse, out.depth, out.start })
+				{
+					if (number == register_number(kept) && (mask & (1u << ((kept >> 16) & 3))) != 0)
+					{
+						return false;
+					}
+				}
+				if (number == register_number(out.ray) && (mask & 3) != 0)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		bool is_scalar_constant(uint32_t token, const std::map<uint32_t, const uint32_t*>& defined, float value)
+		{
+			const uint32_t swizzle = (token >> 16) & 0xFF;
+			if (register_type(token) != type_const || source_modifier(token) != 0 || swizzle != all(swizzle & 3))
+			{
+				return false;
+			}
+			const auto found = defined.find(register_number(token));
+			return found != defined.end() && std::memcmp(found->second + (swizzle & 3), &value, sizeof(value)) == 0;
+		}
+
+		std::map<uint32_t, const uint32_t*> find_defined(const Shader& shader)
+		{
+			std::map<uint32_t, const uint32_t*> defined;
+			for (const Instruction& ins : shader.instructions)
+			{
+				if (ins.opcode == op_def)
+				{
+					defined[register_number(ins.operands[0])] = ins.operands + 1;
+				}
+			}
+			return defined;
+		}
 	}
 
 	Result patch(const uint32_t* code, size_t words, Patched& out)
 	{
-		if (words < 2 || code[0] != version_ps_3_0)
+		Shader shader;
+		if (!parse(code, words, shader))
 		{
 			return Result::unsupported;
 		}
-
-		std::vector<Instruction> instructions;
-		std::map<std::string, Symbol> symbols;
-		size_t end = 0;
-		for (size_t at = 1; at < words;)
+		const auto& [instructions, symbols, end] = shader;
+		if (symbols.contains("ScreenSpaceReflectionTexture"))
 		{
-			const uint32_t token = code[at];
-			if (token == end_token)
-			{
-				end = at;
-				break;
-			}
-			const uint32_t opcode = token & 0xFFFF;
-			const size_t length = opcode == comment_opcode ? (token >> 16) & 0x7FFF : (token >> 24) & 15;
-			if (at + 1 + length >= words)
-			{
-				return Result::unsupported;
-			}
-			if (opcode == comment_opcode)
-			{
-				if (length > 1 && std::memcmp(code + at + 1, "CTAB", 4) == 0
-					&& !read_symbols(reinterpret_cast<const uint8_t*>(code + at + 2), (length - 1) * 4, symbols))
-				{
-					return Result::unsupported;
-				}
-			}
-			else
-			{
-				if (has_destination(opcode) && length == 0)
-				{
-					return Result::unsupported;
-				}
-				instructions.push_back({ at, opcode, static_cast<uint32_t>(length), code + at + 1, 0, false });
-			}
-			at += 1 + length;
-		}
-		if (end == 0)
-		{
-			return Result::unsupported;
-		}
-
-		uint32_t depth = 0;
-		uint32_t loops = 0;
-		for (Instruction& ins : instructions)
-		{
-			switch (ins.opcode)
-			{
-			case op_loop:
-			case op_rep:
-				++loops;
-				[[fallthrough]];
-			case op_if:
-			case op_ifc:
-				++depth;
-				break;
-			case op_endloop:
-			case op_endrep:
-				if (loops == 0)
-				{
-					return Result::unsupported;
-				}
-				--loops;
-				[[fallthrough]];
-			case op_endif:
-				if (depth == 0)
-				{
-					return Result::unsupported;
-				}
-				--depth;
-				break;
-			case op_call:
-			case op_callnz:
-			case op_label:
-			case op_ret:
-				return Result::unsupported;
-			default:
-				break;
-			}
-			ins.depth = depth;
-			ins.in_loop = loops != 0;
+			return Result::already_reflects;
 		}
 
 		const auto cube_map = symbols.find("WorldCubeMap");
@@ -414,57 +763,13 @@ namespace reflectionpatch
 			return Result::no_cube_map;
 		}
 
-		uint32_t used_samplers = 0;
-		uint32_t last_temp = 0;
-		uint32_t last_const = 0;
-		size_t first_code = instructions.size();
-		std::map<uint32_t, const uint32_t*> defined; // def constants' values
-		for (size_t i = 0; i < instructions.size(); ++i)
+		const Usage usage = find_usage(shader);
+		if (usage.more_outputs)
 		{
-			const Instruction& ins = instructions[i];
-			if (ins.opcode == op_dcl)
-			{
-				if (ins.length >= 2 && register_type(ins.operands[1]) == type_sampler)
-				{
-					used_samplers |= 1u << (register_number(ins.operands[1]) & 15);
-				}
-				continue;
-			}
-			if (ins.opcode == op_def)
-			{
-				defined[register_number(ins.operands[0])] = ins.operands + 1;
-				last_const = std::max(last_const, register_number(ins.operands[0]));
-				continue;
-			}
-			if (ins.opcode == op_defi || ins.opcode == op_defb)
-			{
-				continue;
-			}
-			first_code = std::min(first_code, i);
-			for (uint32_t k = 0; k < ins.length; ++k)
-			{
-				const uint32_t type = register_type(ins.operands[k]);
-				if (type == type_temp)
-				{
-					last_temp = std::max(last_temp, register_number(ins.operands[k]));
-				}
-				else if (type == type_const)
-				{
-					last_const = std::max(last_const, register_number(ins.operands[k]));
-				}
-				else if (type == type_color_out && register_number(ins.operands[k]) != 0)
-				{
-					return Result::unsupported;
-				}
-			}
+			return Result::unsupported;
 		}
-		for (const auto& [name, symbol] : symbols)
-		{
-			if (symbol.set == 2 && symbol.count != 0)
-			{
-				last_const = std::max(last_const, symbol.first + symbol.count - 1);
-			}
-		}
+		const size_t first_code = usage.first_code;
+		const std::map<uint32_t, const uint32_t*> defined = find_defined(shader);
 
 		// The mip level is 10 * roughness^1.25.
 		const float last_level = 10.0f * std::pow(roughness_limit, 1.25f);
@@ -543,17 +848,17 @@ namespace reflectionpatch
 				}
 			}
 		}
-		if (position < 0)
-		{
-			return Result::no_position;
-		}
-		// The w of 1 is needed too, and the game's vertex shaders always pass it on.
+		out.from_same_pixel = position < 0;
+		// Of the world position the w of 1 is needed too, and the game's vertex shaders always
+		// pass it on. The pixel's position may not be declared yet.
+		const uint32_t position_type = out.from_same_pixel ? type_misc : type_input;
+		const uint32_t position_number = out.from_same_pixel ? 0 : static_cast<uint32_t>(position);
 		size_t position_declaration = 0;
 		for (size_t i = 0; i < first_code; ++i)
 		{
 			const Instruction& ins = instructions[i];
-			if (ins.opcode == op_dcl && ins.length >= 2 && register_type(ins.operands[1]) == type_input
-				&& register_number(ins.operands[1]) == static_cast<uint32_t>(position))
+			if (ins.opcode == op_dcl && ins.length >= 2 && register_type(ins.operands[1]) == position_type
+				&& register_number(ins.operands[1]) == position_number)
 			{
 				if (position_declaration != 0)
 				{
@@ -562,46 +867,63 @@ namespace reflectionpatch
 				position_declaration = ins.at + 2;
 			}
 		}
-		if (position_declaration == 0)
+		if (position_declaration == 0 && !out.from_same_pixel)
 		{
 			return Result::no_position;
 		}
-		if ((used_samplers & 0xFFFF) == 0xFFFF || last_temp + 3 > 31 || last_const >= first_constant)
+		if ((usage.samplers & 0xFFFF) == 0xFFFF || usage.last_temp + 3 > 31 || usage.last_const >= first_constant)
 		{
 			return Result::no_registers;
 		}
 
 		uint32_t sampler = 15;
-		while ((used_samplers & (1u << sampler)) != 0)
+		while ((usage.samplers & (1u << sampler)) != 0)
 		{
 			--sampler;
 		}
-		const uint32_t surface = last_temp + 1; // reflection vector * (1 + level), level then depth
-		const uint32_t history = last_temp + 2; // color times confidence, confidence
-		const uint32_t work = last_temp + 3;    // xyz scratch, w: how much of the history to use
+		const uint32_t surface = usage.last_temp + 1; // reflection vector * (1 + level), level then depth
+		const uint32_t history = usage.last_temp + 2; // color times confidence, confidence
+		const uint32_t work = usage.last_temp + 3;    // xyz scratch, w: how much of the history to use
 		const auto constant = [](Constant which, uint32_t swizzle = swizzle_xyzw, uint32_t modifier = 0) {
 			return src(type_const, first_constant + which, swizzle, modifier);
 		};
-		const uint32_t position_input = src(type_input, static_cast<uint32_t>(position));
+		const uint32_t position_input = src(position_type, position_number);
 
 		out.code.assign(code, code + instructions[first_code].at);
-		out.code[position_declaration] |= 15u << 16;
 		Writer writer(out.code);
+		if (position_declaration != 0)
+		{
+			out.code[position_declaration] |= (out.from_same_pixel ? 3u : 15u) << 16;
+		}
+		else
+		{
+			writer.emit(op_dcl, 0x80000000u, dst(type_misc, 0, 3));
+		}
 		writer.emit(op_dcl, 0x90000000u, dst(type_sampler, sampler));
 
 		// ps_3_0 reads at most one constant register per instruction.
 
-		// Where this point was on screen last frame. The sampler's border has no confidence, so
-		// points that were off screen, or behind the camera, fall back to the cube map.
 		writer.emit(op_mov, dst(type_temp, surface), constant(constant_surface));
-		writer.emit(op_dp4, dst(type_temp, history, 1), position_input, constant(constant_history_u));
-		writer.emit(op_dp4, dst(type_temp, history, 2), position_input, constant(constant_history_v));
-		writer.emit(op_dp4, dst(type_temp, work, 1), position_input, constant(constant_history_w));
-		writer.emit(op_rcp, dst(type_temp, work, 2), src(type_temp, work, all(0)));
-		writer.emit(op_mul, dst(type_temp, history, 3), src(type_temp, history), src(type_temp, work, all(1)));
-		writer.emit(op_cmp, dst(type_temp, history, 3), src(type_temp, work, all(0)), src(type_temp, history), constant(constant_numbers, all(1)));
+		if (out.from_same_pixel)
+		{
+			writer.emit(op_mov, dst(type_temp, history, 3), position_input);
+			writer.emit(op_mad, dst(type_temp, history, 3), src(type_temp, history), constant(constant_screen), constant(constant_screen, swizzle_zwzw));
+		}
+		else
+		{
+			// Where this point was on screen when the rays were traced. The sampler's border has
+			// no confidence, so points that were off screen, or behind the camera, fall back to
+			// the cube map.
+			writer.emit(op_dp4, dst(type_temp, history, 1), position_input, constant(constant_history_u));
+			writer.emit(op_dp4, dst(type_temp, history, 2), position_input, constant(constant_history_v));
+			writer.emit(op_dp4, dst(type_temp, work, 1), position_input, constant(constant_history_w));
+			writer.emit(op_rcp, dst(type_temp, work, 2), src(type_temp, work, all(0)));
+			writer.emit(op_mul, dst(type_temp, history, 3), src(type_temp, history), src(type_temp, work, all(1)));
+			writer.emit(op_cmp, dst(type_temp, history, 3), src(type_temp, work, all(0)), src(type_temp, history), constant(constant_numbers, all(1)));
+		}
 		writer.emit(op_mov, dst(type_temp, history, 12), constant(constant_numbers, all(0)));
 		writer.emit(op_texldl, dst(type_temp, history), src(type_temp, history), src(type_sampler, sampler));
+		writer.emit(op_mul, dst(type_temp, history, 7), src(type_temp, history), src(type_temp, history, all(3)));
 
 		size_t copied = instructions[first_code].at;
 		size_t next = 0;
@@ -668,10 +990,479 @@ namespace reflectionpatch
 			writer.emit(op_mad, dst(type_temp, color, 7), src(type_temp, work, all(3)), src(type_temp, work), src(type_temp, color));
 		}
 		out.code.insert(out.code.end(), code + copied, code + end);
-		writer.emit(op_dp4, dst(type_temp, surface, 8), position_input, constant(constant_depth));
+		const size_t shaded = out.code.size();
+		if (out.from_same_pixel)
+		{
+			writer.emit(op_mov, dst(type_temp, surface, 8), constant(constant_numbers, all(0)));
+		}
+		else
+		{
+			writer.emit(op_dp4, dst(type_temp, surface, 8), position_input, constant(constant_depth));
+		}
 		writer.emit(op_mov, dst(type_color_out, 1), src(type_temp, surface));
 		out.code.push_back(end_token);
 		out.sampler = sampler;
+		out.surface_code = out.writes_surface ? keep_surface(out.code) : std::vector<uint32_t> {};
+		out.normal_code = out.writes_surface ? keep_normal(out.code, shaded, surface) : std::vector<uint32_t> {};
 		return Result::patched;
+	}
+
+	namespace
+	{
+		// Where the march mixes two of the blurred copies of the scene into the color of a hit.
+		struct BlurredColor
+		{
+			size_t mixed = 0;   // the instruction, 0 if there is none
+			uint32_t hit = 0;   // xy: texture coordinates
+			uint32_t scale = 0; // x: size of the copy, 1 for half the scene's
+			uint32_t sharp = 0; // color without blur
+			uint32_t limit = 0; // of that color
+		};
+
+		bool find_blurred_color(const Shader& shader, uint32_t copies, BlurredColor& out)
+		{
+			const std::vector<Instruction>& code = shader.instructions;
+			size_t lookup = 0;
+			while (lookup < code.size() && !(code[lookup].opcode == op_texldl && register_number(code[lookup].operands[2]) == copies))
+			{
+				++lookup;
+			}
+			size_t branch = lookup;
+			while (branch > 0 && !is_flow(code[branch].opcode))
+			{
+				--branch;
+			}
+			if (lookup == code.size() || code[branch].opcode != op_ifc)
+			{
+				return false;
+			}
+			size_t mixed = lookup;
+			while (mixed < code.size() && !is_flow(code[mixed].opcode) && code[mixed].opcode != op_lrp)
+			{
+				++mixed;
+			}
+			if (mixed + 2 >= code.size() || code[mixed].opcode != op_lrp || code[mixed + 1].opcode != op_else || code[mixed + 2].opcode != op_min
+				|| register_number(code[mixed + 2].operands[0]) != register_number(code[mixed].operands[0]))
+			{
+				return false;
+			}
+			out.mixed = mixed;
+			out.sharp = code[mixed + 2].operands[1];
+			out.limit = code[mixed + 2].operands[2];
+			const uint32_t coordinate = register_number(code[lookup].operands[1]);
+			for (size_t i = branch + 1; i < lookup; ++i)
+			{
+				if (code[i].opcode == op_mov && ((code[i].operands[0] >> 20) & result_saturate) != 0)
+				{
+					out.hit = code[i].operands[1];
+				}
+				else if (code[i].opcode == op_mad && register_number(code[i].operands[0]) == coordinate
+					&& register_number(code[i].operands[2]) == register_number(code[i].operands[3]))
+				{
+					out.scale = code[i].operands[2];
+				}
+			}
+			for (const uint32_t source : { out.hit, out.scale, out.sharp })
+			{
+				if (source == 0 || register_type(source) != type_temp || source_modifier(source) != 0)
+				{
+					return false;
+				}
+				for (size_t i = branch + 1; i <= mixed; ++i)
+				{
+					if (has_destination(code[i].opcode) && register_type(code[i].operands[0]) == type_temp
+						&& register_number(code[i].operands[0]) == register_number(source))
+					{
+						return false;
+					}
+				}
+			}
+			return register_type(out.limit) == type_const;
+		}
+	}
+
+	bool is_march(const uint32_t* code, size_t words)
+	{
+		Shader shader;
+		return parse(code, words, shader) && shader.symbols.contains("ScreenSpaceReflectionHeightParams")
+			&& shader.symbols.contains("ScreenSpaceReflectionNormalTexture");
+	}
+
+	bool tune_march(const uint32_t* code, size_t words, const Tuning& tuning, March& tuned)
+	{
+		Shader shader;
+		if (!parse(code, words, shader))
+		{
+			return false;
+		}
+		const auto& [instructions, symbols, end] = shader;
+		const auto normals = symbols.find("ScreenSpaceReflectionNormalTexture");
+		const auto scene = symbols.find("SceneColorTexture");
+		const Usage usage = find_usage(shader);
+		if (normals == symbols.end() || normals->second.set != 3 || scene == symbols.end() || scene->second.set != 3 || usage.more_outputs
+			|| usage.last_temp + 1 > 31 || usage.last_const + 5 >= first_constant)
+		{
+			return false;
+		}
+
+		// The loops: over the rays unless there is only one, over the steps of a ray, and over
+		// the halvings of the step that hit.
+		struct Loop
+		{
+			size_t index;
+			size_t definition; // of its count
+			uint32_t count;
+			bool outer = false;
+		};
+		std::vector<Loop> loops;
+		for (size_t i = usage.first_code; i < instructions.size(); ++i)
+		{
+			if (instructions[i].opcode != op_rep || instructions[i].length != 1 || register_type(instructions[i].operands[0]) != type_const_int)
+			{
+				continue;
+			}
+			for (size_t k = 0; k < usage.first_code; ++k)
+			{
+				if (instructions[k].opcode == op_defi && register_number(instructions[k].operands[0]) == register_number(instructions[i].operands[0]))
+				{
+					loops.push_back({ i, k, instructions[k].operands[1] });
+				}
+			}
+		}
+		if (loops.size() == 3)
+		{
+			loops[0].outer = instructions[loops[0].index].depth < instructions[loops[1].index].depth;
+			if (!loops[0].outer || loops[0].count != 2)
+			{
+				return false;
+			}
+		}
+		else if (loops.size() != 2)
+		{
+			return false;
+		}
+		const Loop& march = loops[loops.size() - 2];
+		const Loop& refine = loops[loops.size() - 1];
+		if (march.count < 16 || refine.count >= 16 || march.definition == refine.definition
+			|| instructions[march.index].depth != instructions[refine.index].depth)
+		{
+			return false;
+		}
+
+		const uint32_t surface = usage.last_temp + 1;
+		const uint32_t numbers = usage.last_const + 1; // lowest alpha of a reflective surface, steps, 0, 1
+
+		// The number of steps is also what a ray is divided by.
+		size_t limit = 0;
+		uint32_t limit_operand = 0;
+		const std::map<uint32_t, const uint32_t*> defined = find_defined(shader);
+		for (size_t i = usage.first_code; i < march.index; ++i)
+		{
+			for (uint32_t k = 1; instructions[i].opcode == op_min && k < instructions[i].length; ++k)
+			{
+				if (is_scalar_constant(instructions[i].operands[k], defined, static_cast<float>(march.count)))
+				{
+					limit = i;
+					limit_operand = k;
+				}
+			}
+		}
+		size_t depth_read = 0;
+		for (size_t i = usage.first_code; i < instructions.size() && depth_read == 0; ++i)
+		{
+			if (is_flow(instructions[i].opcode))
+			{
+				break;
+			}
+			if (instructions[i].opcode == op_texldl && register_number(instructions[i].operands[2]) == scene->second.first)
+			{
+				depth_read = i;
+			}
+		}
+		if (limit == 0 || depth_read == 0)
+		{
+			return false;
+		}
+
+		const auto buffer = symbols.find("BufferSize");
+		Steps steps;
+		const auto encoding = symbols.find("MinZ_MaxZRatio");
+		const bool extends = tuning.skip_empty || tuning.vary_steps || tuning.pass_behind;
+		if (extends
+			&& (usage.last_temp + 3 > 31 || (usage.samplers & 0xFFFF) == 0xFFFF || buffer == symbols.end() || buffer->second.set != 2
+				|| encoding == symbols.end() || encoding->second.set != 2 || !find_steps(instructions, march.index, refine.index, steps)))
+		{
+			return false;
+		}
+		BlurredColor blurred;
+		const auto copies = symbols.find("ScreenSpaceReflectionPrefilterTexture");
+		if (tuning.sharp_contacts && copies != symbols.end()
+			&& (buffer == symbols.end() || buffer->second.set != 2 || !find_blurred_color(shader, copies->second.first, blurred)))
+		{
+			return false;
+		}
+		uint32_t tile_sampler = 15;
+		while ((usage.samplers & (1u << tile_sampler)) != 0)
+		{
+			--tile_sampler;
+		}
+		tuned.scatters = loops[0].outer;
+		tuned.tile_sampler = tuning.skip_empty ? static_cast<int32_t>(tile_sampler) : -1;
+
+		// How many steps are tested at once. Larger blocks rarely pass, because the reflective
+		// surface itself is in their tiles.
+		constexpr float block = 8.0f;
+		const uint32_t blocks = numbers + 1; // 1 / block, block - 1, 2 pixels, smallest tile level
+		const uint32_t limits = numbers + 2; // block, -1, end of the levels, 0 with some room
+		const uint32_t pattern = numbers + 3; // of the noise
+		const uint32_t tolerance = numbers + 4; // 1 with some room, 0.5, least 1 / depth
+		const uint32_t box = surface;        // xy and zw: corners of the tested stretch; free before the loop
+		const uint32_t work = surface + 1;
+		const uint32_t kept = surface + 2;   // x: offset of the steps, y: tile level, zw: scratch, z: offset step
+		const auto temp = [](uint32_t number, uint32_t swizzle = swizzle_xyzw, uint32_t modifier = 0) { return src(type_temp, number, swizzle, modifier); };
+		const auto number = [](uint32_t which, uint32_t swizzle) { return src(type_const, which, swizzle); };
+
+		std::vector<uint32_t>& out = tuned.code;
+		out.assign(code, code + 1);
+		Writer writer(out);
+
+		// Interleaved gradient noise. Low has no noise texture.
+		const auto prepare_steps = [&] {
+			const uint32_t position = src(type_input, 0, swizzle_xyxx);
+			if (tuning.vary_steps)
+			{
+				writer.emit(op_mul, dst(type_temp, work, 3), position, src(type_const, buffer->second.first, swizzle_xyxx));
+				writer.emit(op_dp2add, dst(type_temp, work, 1), temp(work), number(pattern, swizzle_xyzw), number(pattern, all(2)));
+				writer.emit(op_frc, dst(type_temp, work, 1), temp(work, all(0)));
+				writer.emit(op_mul, dst(type_temp, work, 1), temp(work, all(0)), number(pattern, all(3)));
+				writer.emit(op_frc, dst(type_temp, kept, 1), temp(work, all(0)));
+			}
+			else
+			{
+				writer.emit(op_mov, dst(type_temp, kept, 1), number(numbers, all(2)));
+			}
+			if (tuning.skip_empty)
+			{
+				// The level whose tiles are as large as the pixels a block of steps covers.
+				writer.emit(op_mul, dst(type_temp, work, 3), steps.ray | (modifier_abs << 24), src(type_const, buffer->second.first, swizzle_xyxx));
+				writer.emit(op_max, dst(type_temp, work, 1), temp(work, all(0)), temp(work, all(1)));
+				writer.emit(op_mul, dst(type_temp, work, 1), temp(work, all(0)), steps.inverse);
+				writer.emit(op_mad, dst(type_temp, work, 1), temp(work, all(0)), number(blocks, all(1)), number(blocks, all(2)));
+				writer.emit(op_log, dst(type_temp, work, 1), temp(work, all(0)));
+				writer.emit(op_frc, dst(type_temp, work, 2), temp(work, all(0), modifier_negate));
+				writer.emit(op_add, dst(type_temp, work, 1), temp(work, all(0)), temp(work, all(1)));
+				writer.emit(op_add, dst(type_temp, work, 1), temp(work, all(0)), number(blocks, all(3)));
+				writer.emit(op_max, dst(type_temp, kept, 2), temp(work, all(0)), number(numbers, all(2)));
+			}
+		};
+
+		// Before a block of steps: when all of it is nearer than anything around it, only its last
+		// step is left to take, which leaves the game's own state as if it had taken all.
+		const auto skip_block = [&] {
+			const uint32_t counter = dst(type_temp, register_number(steps.counter), 1u << ((steps.counter >> 16) & 3));
+			const uint32_t position = src(type_input, 0, swizzle_xyxy);
+			writer.emit(op_mul, dst(type_temp, work, 1), steps.counter, number(blocks, all(0)));
+			writer.emit(op_frc, dst(type_temp, work, 1), temp(work, all(0)));
+			writer.emit(op_add, dst(type_temp, work, 2), temp(kept, all(1), modifier_negate), number(limits, all(2)));
+			writer.emit(op_cmp, dst(type_temp, work, 1), temp(work, all(1)), temp(work, all(0)), number(numbers, all(3)));
+			writer.emit(op_ifc | compare_less, temp(work, all(0)), number(limits, all(3)));
+			// The first and last step, and the least 1 / depth of the ray at them.
+			writer.emit(op_add, dst(type_temp, work, 1), steps.counter, number(numbers, all(3)));
+			writer.emit(op_add, dst(type_temp, work, 2), steps.counter, number(limits, all(0)));
+			writer.emit(op_min, dst(type_temp, work, 2), temp(work, all(1)), steps.limit);
+			writer.emit(op_add, dst(type_temp, work, 3), temp(work), temp(kept, all(0), modifier_negate));
+			writer.emit(op_mul, dst(type_temp, work, 3), temp(work), steps.inverse);
+			writer.emit(op_mad, dst(type_temp, work, 12), temp(work, swizzle_xyxy), steps.depth, steps.start);
+			writer.emit(op_min, dst(type_temp, kept, 4), temp(work, all(2)), temp(work, all(3)));
+			// Texture coordinates of the corners, a pixel further out.
+			const uint32_t ray = (steps.ray & ~0x00FF0000u) | (swizzle_xyxy << 16);
+			writer.emit(op_mad, dst(type_temp, box, 12), ray, temp(work, all(1)), position);
+			writer.emit(op_mad, dst(type_temp, box, 3), ray, temp(work, all(0)), position);
+			writer.emit(op_max, dst(type_temp, work, 3), temp(box), temp(box, swizzle_zwzw));
+			writer.emit(op_min, dst(type_temp, work, 12), temp(box, swizzle_xyxy), temp(box));
+			writer.emit(op_add, dst(type_temp, work, 3), temp(work), src(type_const, march_tiles, swizzle_zwzw));
+			writer.emit(op_add, dst(type_temp, work, 12), temp(work), src(type_const, march_tiles, swizzle_zwzw, modifier_negate));
+			writer.emit(op_mul, dst(type_temp, work), temp(work), src(type_const, march_tiles, swizzle_xyxy));
+			// The lookups need the level in the same register: right, bottom, left, level.
+			writer.emit(op_mov, dst(type_temp, kept, 8), temp(work, all(3)));
+			writer.emit(op_mov, dst(type_temp, work, 8), temp(kept, all(1)));
+			const uint32_t tiles = src(type_sampler, tile_sampler, all(0));
+			writer.emit(op_texldl, dst(type_temp, box, 1), temp(work, 0xF4), tiles);
+			writer.emit(op_texldl, dst(type_temp, box, 2), temp(work, 0xF6), tiles);
+			writer.emit(op_mov, dst(type_temp, work, 2), temp(kept, all(3)));
+			writer.emit(op_texldl, dst(type_temp, box, 4), temp(work, 0xF4), tiles);
+			writer.emit(op_texldl, dst(type_temp, box, 8), temp(work, 0xF6), tiles);
+			writer.emit(op_max, dst(type_temp, box, 3), temp(box), temp(box, swizzle_zwzw));
+			writer.emit(op_max, dst(type_temp, box, 1), temp(box, all(0)), temp(box, all(1)));
+			writer.emit(op_mad, dst(type_temp, box, 1), temp(kept, all(2)), number(tolerance, all(0)), temp(box, all(0), modifier_negate));
+			writer.emit(op_add, dst(type_temp, box, 2), steps.counter, number(limits, all(0)));
+			writer.emit(op_min, dst(type_temp, box, 2), temp(box, all(1)), steps.limit);
+			writer.emit(op_add, dst(type_temp, box, 2), temp(box, all(1)), number(limits, all(1)));
+			writer.emit(op_max, dst(type_temp, box, 2), temp(box, all(1)), steps.counter);
+			writer.emit(op_cmp, counter, temp(box, all(0)), temp(box, all(1)), steps.counter);
+			writer.emit(op_endif);
+		};
+
+		// After a step that found a hit: the game narrows it down once the search is over, and has
+		// no reflection if the ray only went behind an edge. This does the same right away, and
+		// lets the search go on in that case.
+		const auto check_hit = [&] {
+			const uint32_t ends = box;   // x: from, y: to, z: tested, w: encoded depth
+			const uint32_t test = work;  // x: scene depth, y: how far behind it, z: how far past the start, w: 1 if behind
+			const uint32_t ratio = encoding->second.first;
+			const auto test_at = [&](uint32_t where) {
+				writer.emit(op_mov, dst(type_temp, test), number(numbers, all(2)));
+				writer.emit(op_mad, dst(type_temp, test, 3), steps.ray, temp(ends, all(where)), src(type_input, 0, swizzle_xyxx));
+				writer.emit(op_texldl, dst(type_temp, ends, 8), temp(test), src(type_sampler, scene->second.first));
+				writer.emit(op_add, dst(type_temp, test, 1), temp(ends, all(3)), src(type_const, ratio, all(1)));
+				writer.emit(op_add, dst(type_temp, test, 1), temp(test, all(0)), number(limits, all(1)));
+				writer.emit(op_rcp, dst(type_temp, test, 1), temp(test, all(0)));
+				writer.emit(op_mul, dst(type_temp, test, 1), temp(test, all(0)), src(type_const, ratio, all(0), modifier_negate));
+				writer.emit(op_mad, dst(type_temp, test, 2), steps.depth, temp(ends, all(where)), steps.start);
+				writer.emit(op_max, dst(type_temp, test, 2), temp(test, all(1)), number(tolerance, all(2)));
+				writer.emit(op_rcp, dst(type_temp, test, 2), temp(test, all(1)));
+				writer.emit(op_add, dst(type_temp, test, 2), temp(test, all(1)), temp(test, all(0), modifier_negate));
+				writer.emit(op_rcp, dst(type_temp, test, 4), steps.start);
+				writer.emit(op_add, dst(type_temp, test, 4), temp(test, all(0)), temp(test, all(2), modifier_negate));
+				writer.emit(op_add, dst(type_temp, test, 4), temp(test, all(2)), number(numbers, all(3)));
+				writer.emit(op_cmp, dst(type_temp, test, 8), temp(test, all(1), modifier_negate), number(numbers, all(2)), number(numbers, all(3)));
+				writer.emit(op_cmp, dst(type_temp, test, 8), temp(test, all(2)), temp(test, all(3)), number(numbers, all(2)));
+			};
+			writer.emit(op_ifc | compare_equal, temp(steps.result, all(0)), number(numbers, all(3)));
+			writer.emit(op_mov, dst(type_temp, ends, 3), temp(steps.result, 0xF9));
+			writer.emit(op_rep, instructions[refine.index].operands[0]);
+			writer.emit(op_add, dst(type_temp, ends, 4), temp(ends, all(0)), temp(ends, all(1)));
+			writer.emit(op_mul, dst(type_temp, ends, 4), temp(ends, all(2)), number(tolerance, all(1)));
+			test_at(2);
+			writer.emit(op_cmp, dst(type_temp, ends, 1), temp(test, all(3), modifier_negate), temp(ends, all(2)), temp(ends, all(0)));
+			writer.emit(op_cmp, dst(type_temp, ends, 2), temp(test, all(3), modifier_negate), temp(ends, all(1)), temp(ends, all(2)));
+			writer.emit(op_endrep);
+			test_at(1);
+			writer.emit(op_add, dst(type_temp, test, 2), temp(test, all(1)), temp(steps.result, all(3), modifier_negate));
+			writer.emit(op_cmp, dst(type_temp, test, 8), temp(test, all(1)), number(numbers, all(2)), temp(test, all(3)));
+			writer.emit(op_mov, dst(type_temp, steps.result, 1), temp(test, all(3)));
+			writer.emit(op_endif);
+		};
+		size_t march_end = march.index;
+		while (march_end < refine.index && !(instructions[march_end].opcode == op_endrep && instructions[march_end].depth + 1 == instructions[march.index].depth))
+		{
+			++march_end;
+		}
+		bool skipping = false;
+		for (size_t i = 0, copied = 1; i < instructions.size(); ++i)
+		{
+			const Instruction& ins = instructions[i];
+			out.insert(out.end(), code + copied, code + ins.at);
+			copied = ins.at + 1 + ins.length;
+			if (i == usage.first_code)
+			{
+				const float values[4] = { 0.25f, static_cast<float>(tuning.steps), 0.0f, 1.0f };
+				uint32_t bits[4];
+				std::memcpy(bits, values, sizeof(bits));
+				writer.emit(op_def, dst(type_const, numbers), bits[0], bits[1], bits[2], bits[3]);
+				if (extends)
+				{
+					const float more[4][4] = {
+						{ 1.0f / block, block - 1.0f, 2.0f, -static_cast<float>(first_tile_level) },
+						{ block, -1.0f, static_cast<float>(tile_levels) - 0.5f, 0.01f },
+						{ 0.06711056f, 0.00583715f, 0.0f, 52.9829189f },
+						{ 0.9999f, 0.5f, 0.0001f, 0.0f },
+					};
+					for (uint32_t k = 0; k < 4; ++k)
+					{
+						std::memcpy(bits, more[k], sizeof(bits));
+						writer.emit(op_def, dst(type_const, blocks + k), bits[0], bits[1], bits[2], bits[3]);
+					}
+				}
+				if (tuning.skip_empty)
+				{
+					writer.emit(op_dcl, 0x90000000u, dst(type_sampler, tile_sampler));
+				}
+			}
+			// Both loops test the same register first thing in every round, and nothing sets it
+			// again once it is false.
+			for (const Loop* loop : { &march, &refine })
+			{
+				size_t guard = loop->index + 1;
+				while (guard < instructions.size() && !is_flow(instructions[guard].opcode))
+				{
+					++guard;
+				}
+				if ((tuning.skip_unneeded || tuning.skip_empty) && i == guard && ins.opcode == op_ifc && (code[ins.at] & compare_mask) == compare_not_equal
+					&& ins.length == 2 && (ins.operands[0] & ~0x0F000000u) == (ins.operands[1] & ~0x0F000000u))
+				{
+					writer.emit(op_breakc | compare_equal, ins.operands[0], ins.operands[1]);
+				}
+			}
+			if (extends && i == march.index)
+			{
+				prepare_steps();
+			}
+			if (tuning.pass_behind && i == march_end)
+			{
+				check_hit();
+			}
+			const size_t at = out.size();
+			out.insert(out.end(), code + ins.at, code + copied);
+			if (tuning.skip_empty && i == march.index)
+			{
+				skip_block();
+			}
+			if (tuning.vary_steps && i == steps.guard)
+			{
+				writer.emit(op_add, dst(type_temp, kept, 4), steps.counter, temp(kept, all(0), modifier_negate));
+			}
+			if (tuning.vary_steps && i > steps.guard && i < refine.index && ins.in_loop && ins.depth > instructions[march.index].depth && has_destination(ins.opcode))
+			{
+				for (uint32_t k = 1; k < ins.length; ++k)
+				{
+					if ((ins.operands[k] & ~0x0F000000u) == steps.counter)
+					{
+						out[at + 1 + k] = temp(kept, all(2), source_modifier(ins.operands[k]));
+					}
+				}
+			}
+			if (tuning.steps != 0 && i == march.definition)
+			{
+				out[at + 2] = tuning.steps;
+			}
+			if (tuning.one_ray && loops[0].outer && i == loops[0].definition)
+			{
+				out[at + 2] = 1;
+			}
+			if (tuning.steps != 0 && i == limit)
+			{
+				out[at + 1 + limit_operand] = src(type_const, numbers, all(1));
+			}
+			// Next to the surface a blurred color contains the surface itself, whose brightness
+			// would then grow with every frame. The blur reaches its full width two of its pixels
+			// away.
+			if (blurred.mixed != 0 && i == blurred.mixed)
+			{
+				const uint32_t color = register_number(ins.operands[0]);
+				writer.emit(op_add, dst(type_temp, surface, 3), blurred.hit, src(type_input, 0, swizzle_xyxx, modifier_negate));
+				writer.emit(op_mul, dst(type_temp, surface, 3), temp(surface), src(type_const, buffer->second.first, swizzle_xyxx));
+				writer.emit(op_max, dst(type_temp, surface, 8), temp(surface, all(0), modifier_abs), temp(surface, all(1), modifier_abs));
+				writer.emit(op_mul, dst(type_temp, surface, 8), temp(surface, all(3)), temp(register_number(blurred.scale), all(swizzle_of(blurred.scale, 0))));
+				writer.emit(op_mul, dst(type_temp, surface, 8, result_saturate), temp(surface, all(3)), number(numbers, all(0)));
+				writer.emit(op_min, dst(type_temp, surface, 7), blurred.sharp, blurred.limit);
+				writer.emit(op_lrp, dst(type_temp, color, 7), temp(surface, all(3)), temp(color), temp(surface));
+			}
+			// The game follows a ray from every pixel, also where no surface asked for one.
+			if (tuning.skip_unneeded && i == depth_read)
+			{
+				writer.emit(op_texldl, dst(type_temp, surface), ins.operands[1], src(type_sampler, normals->second.first));
+				writer.emit(op_ifc | compare_at_least, src(type_temp, surface, all(3)), src(type_const, numbers, all(0)));
+				skipping = true;
+			}
+		}
+		if (skipping)
+		{
+			writer.emit(op_else);
+			writer.emit(op_mov, dst(type_color_out, 0), src(type_const, numbers, all(2)));
+			writer.emit(op_endif);
+		}
+		out.push_back(end_token);
+		return true;
 	}
 }

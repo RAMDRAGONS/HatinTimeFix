@@ -49,11 +49,20 @@ namespace config
 
 	static void load_effects(const std::wstring& ini)
 	{
-		reflection_quality = std::clamp(read_int(ini, L"Reflections", L"Quality", 3), 0, 3);
-		reflection_rays = std::clamp(read_int(ini, L"Reflections", L"Rays", 0), 0, 16);
-		reflection_steps = std::clamp(read_int(ini, L"Reflections", L"Steps", 0), 0, 256);
-		reflection_height = static_cast<float>(std::clamp(read_int(ini, L"Reflections", L"Height", 512), 1, 100000));
-		reflection_debug = std::clamp(read_int(ini, L"Reflections", L"Debug", 0), 0, 3);
+		reflections_in_all_levels = read_bool(ini, L"Reflections", L"AllLevels", true);
+		reflections_on_all_materials = read_bool(ini, L"Reflections", L"AllMaterials", false);
+		reflections_current_surfaces = read_bool(ini, L"Reflections", L"CurrentSurfaces", true);
+		reflections_current_colors = read_bool(ini, L"Reflections", L"CurrentColors", true);
+		reflections_skip_unneeded = read_bool(ini, L"Reflections", L"SkipUnneeded", true);
+		reflections_skip_empty = read_bool(ini, L"Reflections", L"SkipEmpty", true);
+		reflections_vary_steps = read_bool(ini, L"Reflections", L"VarySteps", false);
+		reflections_pass_behind = read_bool(ini, L"Reflections", L"PassBehind", true);
+		reflections_sharp_contacts = read_bool(ini, L"Reflections", L"SharpContacts", true);
+		reflections_smooth = read_bool(ini, L"Reflections", L"Smooth", true);
+		reflection_steps = std::clamp(read_int(ini, L"Reflections", L"Steps", 0), 0, 255);
+		reflection_rays = std::clamp(read_int(ini, L"Reflections", L"Rays", 0), 0, 2);
+		reflection_height = static_cast<float>(std::clamp(read_int(ini, L"Reflections", L"Height", 0), 0, 100000));
+		reflection_capture_key = std::clamp(read_int(ini, L"Reflections", L"CaptureKey", 0), 0, 254);
 		occlusion_method = std::clamp(read_int(ini, L"AmbientOcclusion", L"Method", 1), 0, 2);
 		occlusion_directions = std::clamp(read_int(ini, L"AmbientOcclusion", L"Directions", 0), 0, 9);
 		occlusion_steps = std::clamp(read_int(ini, L"AmbientOcclusion", L"Steps", 0), 0, 8);

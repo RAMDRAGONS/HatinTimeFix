@@ -63,6 +63,9 @@ namespace hooks
 		inline game::CalcSceneViewFn calc_scene_view = nullptr;
 		inline game::RenderBasePassFn render_base_pass = nullptr;
 		inline game::RenderGroupEndFn render_group_end = nullptr;
+		inline game::LevelReflectsFn level_reflects = nullptr;
+		inline game::MarchReflectionsFn march_reflections = nullptr;
+		inline game::ResolveSceneColorFn resolve_scene_color = nullptr;
 		inline game::RenderOcclusionFn render_occlusion = nullptr;
 		inline game::CreateOcclusionProxyFn create_occlusion_proxy = nullptr;
 		inline game::RenderSpritesFn render_sprites = nullptr;

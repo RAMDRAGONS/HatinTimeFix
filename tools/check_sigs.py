@@ -57,6 +57,13 @@ def report(label, ok, detail):
         failures.append(label)
 
 
+# Only builds with screen-space reflections have what belongs to them.
+reflection_block = re.search(r'// Whether to draw screen-space reflections.*?this build has no screen-space reflections', src, re.S).group(0)
+reflects = [m.start() for m in pattern(literal(re.search(r'sigscan::parse\(((?:"[^"]*"\s*)+),', reflection_block).group(1))).finditer(tdata)]
+if len(reflects) != 1:
+    report('game reflections', not reflects, f'{len(reflects)} match')
+    src = src.replace(reflection_block, '')
+
 # Every find_unique, whether stored in sym or in a local.
 addrs = {}
 for target, name, sig in re.findall(r'(?:sym\.(\w+)|const uintptr_t (?:\w+ = sym\.)?\w+) = (?:reinterpret_cast<\w+>\()?find_unique\(text, "([^"]+)",\s*((?:"[^"]*"\s*)+)\)', src):
@@ -66,7 +73,7 @@ for target, name, sig in re.findall(r'(?:sym\.(\w+)|const uintptr_t (?:\w+ = sym
     report(name, addr is not None, f'{len(hits)} match  {hex(addr) if addr else "-"}')
 
 # Locals and sym fields that rip_operand calls use as their base.
-bases = {}
+bases = {'enabled': base + text[1] + reflects[0]} if len(reflects) == 1 else {}
 for line in src.splitlines():
     m = re.search(r'(?:const uintptr_t (\w+)|sym\.(\w+)) = (?:sym\.\w+ = )?(?:reinterpret_cast<\w+>\()?find_unique\(text, "([^"]+)"', line)
     if m:
@@ -117,6 +124,10 @@ if item:
     state = struct.unpack('<i', rd(item + 0x2, 4))[0]
     ok = rd(item + 0x48, 3) == b'\x41\xff\x92' and struct.unpack('<i', rd(item + 0x4B, 4))[0] == state + 8
     report('ISteamUGC::GetItemState slot', ok and state // 8 in (72, 76), f'{state // 8}' + ('' if state // 8 in (72, 76) else ' (unknown to steamcache.cpp)'))
+if len(reflects) == 1:
+    base_pass = bases.get('render_base_pass')
+    report('size of FViewInfo', bool(base_pass) and rd(base_pass + 0x35, 3) == b'\x48\x69\xf8',
+           str(struct.unpack('<I', rd(base_pass + 0x38, 4))[0]) if base_pass else 'no base pass')
 merge = bases.get('merge_material_map')
 if merge:
     report('vertex factory map copy call', rd(merge + 0xF1, 1) == b'\xe8', hex(rel32(merge + 0xF1, 1, 5)))

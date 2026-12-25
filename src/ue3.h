@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+struct IDirect3DTexture9;
+
 // Unreal Engine 3 types as laid out in HatinTimeGame.exe (64-bit, TCHAR = UTF-16).
 namespace ue3
 {
@@ -206,6 +208,21 @@ namespace ue3
 		constexpr size_t add_texture_ref = 1424; // AddRef(FTexture2DRHI*)
 		constexpr size_t release_texture = 1632; // Release(FTexture2DRHI*)
 		constexpr ptrdiff_t texture_ref_count = -12; // int32 before an FTexture2DRHI pointer
+	}
+
+	// FD3D9DynamicRHI fields.
+	namespace rhi_device
+	{
+		constexpr size_t direct3d = 44;       // IDirect3D9*
+		constexpr size_t direct3d_ex = 52;    // IDirect3D9Ex*, null when not in use
+		constexpr size_t device = 60;         // IDirect3DDevice9*
+		constexpr size_t viewport_count = 92; // int32, the device is destroyed at 0
+	}
+
+	// A texture reference points at the interface part of a TD3D9Texture.
+	inline IDirect3DTexture9* d3d9_texture(const uint8_t* reference)
+	{
+		return reference != nullptr ? *reinterpret_cast<IDirect3DTexture9* const*>(reference - 8) : nullptr;
 	}
 
 	// FArchive flags read by FUntypedBulkData::Serialize.

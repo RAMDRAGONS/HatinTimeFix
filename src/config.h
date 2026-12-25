@@ -60,6 +60,7 @@ namespace config
 	inline int dof_rings = 0;      // 0: default
 	inline float dof_size = 1.0f;  // times the game's
 	inline bool dof_debug = false;
+	inline bool dof_fix_focus = true;
 	inline float draw_distance = 1.0f; // times the game's setting
 	inline bool widen_view = true;
 	inline bool widen_cutscenes = true;

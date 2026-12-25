@@ -19,6 +19,7 @@
 #include "reflections.h"
 #include "sampler.h"
 #include "sceneview.h"
+#include "scriptfocus.h"
 #include "scriptmodlist.h"
 #include "scriptsort.h"
 #include "sigscan.h"
@@ -351,6 +352,10 @@ namespace hooks
 			{
 				view_widening = ultrawide::begin_view(player, viewport);
 			}
+			if (config::dof_fix_focus)
+			{
+				scriptfocus::update();
+			}
 			void* view = original::calc_scene_view(player, family, location, rotation, viewport, drawer);
 			view_widening = 1.0f;
 			if (view != nullptr && original::draw_distance_scale != nullptr)
@@ -576,6 +581,11 @@ namespace hooks
 			if (amount(dof::proxy_most_near) <= 0.0f && amount(dof::proxy_most_far) <= 0.0f && amount(dof::proxy_least) <= 0.0f)
 			{
 				*reinterpret_cast<float*>(proxy + dof::proxy_kernel_size) = 0.0f;
+			}
+			else if (*reinterpret_cast<const int32_t*>(proxy + dof::proxy_type) == 0)
+			{
+				// The width of its filter grows with the square root of this.
+				*reinterpret_cast<float*>(proxy + dof::proxy_kernel_size) *= config::dof_size * config::dof_size;
 			}
 			return result;
 		}
@@ -1043,7 +1053,7 @@ namespace hooks
 		{
 			create(s.draw_mask_region, reinterpret_cast<void*>(&detour_draw_mask_region), original::draw_mask_region, "mask region drawing");
 		}
-		if (((fits_screen() && s.perspective_matrix != 0) || s.draw_distance_scale != 0)
+		if (((fits_screen() && s.perspective_matrix != 0) || s.draw_distance_scale != 0 || config::dof_fix_focus)
 			&& create(s.calc_scene_view, reinterpret_cast<void*>(&detour_calc_scene_view), original::calc_scene_view, "ULocalPlayer::CalcSceneView")
 			&& config::widen_view && s.perspective_matrix != 0)
 		{

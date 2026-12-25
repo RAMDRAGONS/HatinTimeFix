@@ -14,6 +14,7 @@ namespace dof
 	constexpr size_t proxy_most_near = 24;
 	constexpr size_t proxy_least = 28;
 	constexpr size_t proxy_most_far = 32;
+	constexpr size_t proxy_type = 88; // int32, 0 for the Standard blur
 
 	// The view's FDepthOfFieldParams.
 	struct Focus

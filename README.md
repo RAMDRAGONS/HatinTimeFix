@@ -88,6 +88,10 @@ On one test setup with about 840 installed mods, texture streaming and sounds on
 **Menus**
 - Things that a menu cuts off at the edge of a window, such as the items in a shop with many of them, no longer show outside it. The game got this wrong depending on what was in view behind the menu, and always in split screen.
 
+**Camera close-ups**
+- The shop and the decoration stand no longer blur the character or decoration their camera looks at.
+- Textures load in the detail that a zoomed in camera needs, so the Badge Seller's face is no longer blurry in his shop.
+
 **Ultrawide screens**
 - On screens wider than 16:9, keeps the full height of the picture and widens the sides instead of cropping the top and bottom, in gameplay and cutscenes. Dialogue boxes, subtitles, the corner HUD and the homing attack and hookshot prompts keep their 16:9 size, and the act select screen, the inventory's item picker and the mod level menu line up again. Other menus and full-screen effects are not adjusted yet.
 
@@ -119,6 +123,7 @@ Settings people most often change:
 | `[AmbientOcclusion] AllLevels` | Off by default. Turns ambient occlusion on in levels that disable it. |
 | `[BounceLight] Enabled` | Off by default. Adds light that surfaces pass on to each other, which changes the look of the game. Needs the game's Ambient Occlusion setting to be on. Can be changed while the game runs. |
 | `[DepthOfField] Enabled` | On by default. Replaces the blur of the game's Complex depth of field setting. Can be changed while the game runs. |
+| `[DepthOfField] Size` | `1` by default. Size of the blur compared to the game's, for Standard and Complex. Can be changed while the game runs. |
 | `[DrawDistance] Scale` | `1` by default. Multiplies the game's Draw Distance setting: `2` keeps things visible twice as far away. Costs processor time. Can be changed while the game runs. |
 | `[Ultrawide] WidenView` | On by default. Shows more at the sides on screens wider than 16:9 instead of cropping the top and bottom. |
 | `[Input] MatchXInputPads` | On by default. Lets XInput controllers use their own prompts and binds. |

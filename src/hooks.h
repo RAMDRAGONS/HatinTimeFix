@@ -79,5 +79,6 @@ namespace hooks
 		inline game::PerspectiveMatrixFn perspective_matrix = nullptr;
 		inline game::FindSetupByGuidFn find_setup_by_guid = nullptr;
 		inline game::FindSetupByNameFn find_setup_by_name = nullptr;
+		inline game::PollInputFn poll_input = nullptr;
 	}
 }

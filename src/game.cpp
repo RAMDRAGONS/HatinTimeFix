@@ -303,6 +303,20 @@ namespace game
 				sym.xinput_guid_lookup_return = enum_device + 0xEE;
 				sym.xinput_name_lookup_return = enum_device + 0x149;
 			}
+			// Where it gives every player the setup of a pad that changed.
+			const uintptr_t engine = rip_operand(enum_device, 0x179, { 0x48, 0x8B, 0x15 }, 7, "GEngine");
+			const uintptr_t update_setup = rip_operand(enum_device, 0x1A2, { 0xE8 }, 5, "UpdateControllerSetup");
+			const uintptr_t pads = rip_operand(update_setup, 0x20, { 0x48, 0x8B, 0x0D }, 7, "game controllers");
+			// mov rcx, [rdx+GamePlayers] and cmp dword ptr [rcx+r8+connected], 0
+			if (engine != 0 && pads != 0 && sigscan::bytes_at(enum_device + 0x190, { 0x48, 0x8B, 0x8A, 0xDC, 0x06, 0x00, 0x00 })
+				&& sigscan::bytes_at(update_setup + 0x27, { 0x42, 0x83, 0xBC, 0x01, 0xA0, 0x02, 0x00, 0x00, 0x00 }))
+			{
+				sym.engine = reinterpret_cast<uint8_t* const*>(engine);
+				sym.pads = reinterpret_cast<const ue3::TArray<uint8_t>*>(pads);
+				sym.update_controller_setup = reinterpret_cast<UpdateControllerSetupFn>(update_setup);
+				sym.poll_input = find_unique(text, "UWindowsClient viewport input",
+					"48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 08 FE FF FF 48 81 EC C0 02 00 00 48 C7 44 24 68 FE FF FF FF");
+			}
 		}
 		sym.calc_scene_view = find_unique(text, "ULocalPlayer::CalcSceneView",
 			"48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 A8 FD FF FF 48 81 EC 98 03 00 00");

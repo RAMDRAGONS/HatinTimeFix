@@ -400,6 +400,14 @@ namespace hooks
 			return found;
 		}
 
+		uint64_t detour_poll_input(void* viewport, float delta_time)
+		{
+			gamepad::before_poll();
+			const uint64_t result = original::poll_input(viewport, delta_time);
+			gamepad::after_poll();
+			return result;
+		}
+
 		void detour_load_bulk_data(uint8_t* bulk, void* dest)
 		{
 			if (!texstream::load(bulk, dest))
@@ -1093,6 +1101,10 @@ namespace hooks
 			&& create(s.find_setup_by_guid, reinterpret_cast<void*>(&detour_find_setup_by_guid), original::find_setup_by_guid, "controller setup by GUID"))
 		{
 			create(s.find_setup_by_name, reinterpret_cast<void*>(&detour_find_setup_by_name), original::find_setup_by_name, "controller setup by name");
+		}
+		if (config::prompts_from_start && s.poll_input != 0)
+		{
+			create(s.poll_input, reinterpret_cast<void*>(&detour_poll_input), original::poll_input, "UWindowsClient viewport input");
 		}
 		config::trace_mod_use = config::trace_mod_use && mod_list;
 		if (config::trace_mod_use)

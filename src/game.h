@@ -103,6 +103,11 @@ namespace game
 	// the callee frees it.
 	using FindSetupByGuidFn = void* (*)(void* setups, const void* guid);
 	using FindSetupByNameFn = void* (*)(void* setups, ue3::FString* name);
+	// UWindowsClient's input of one viewport, 0x140A5BC30: reads every pad and sends its buttons.
+	using PollInputFn = uint64_t (*)(void* viewport, float delta_time);
+	// ULocalPlayer::UpdateControllerSetup, 0x1405E8BE0: takes the setup of the connected pad with
+	// the player's ControllerId, or keeps the last one when there is none.
+	using UpdateControllerSetupFn = uint64_t (*)(void* player);
 	// ULocalPlayer::CalcSceneView, 0x1405D3F90, run for every rendered player view, and the
 	// FPerspectiveMatrix constructor it calls, 0x1405D1DB0.
 	using CalcSceneViewFn = void* (*)(uint8_t* player, void* family, void* location, void* rotation, void* viewport, void* drawer);
@@ -268,6 +273,10 @@ namespace game
 		// drops the result and then asks for Xbox360.ini by name. Return addresses of both calls.
 		uintptr_t xinput_guid_lookup_return = 0;
 		uintptr_t xinput_name_lookup_return = 0;
+		uintptr_t poll_input = 0;
+		UpdateControllerSetupFn update_controller_setup = nullptr;
+		const ue3::TArray<uint8_t>* pads = nullptr;       // 0x1412B84E0, see ue3::pad
+		uint8_t* const* engine = nullptr;                 // GEngine
 		uintptr_t calc_scene_view = 0;
 		uintptr_t perspective_matrix = 0;
 		uintptr_t render_base_pass = 0;

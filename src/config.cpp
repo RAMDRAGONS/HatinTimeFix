@@ -160,6 +160,7 @@ namespace config
 		fit_dialogue = read_bool(ini, L"Ultrawide", L"FitDialogue", fit_dialogue);
 		fit_hud = read_bool(ini, L"Ultrawide", L"FitHud", fit_hud);
 		fit_menus = read_bool(ini, L"Ultrawide", L"FitMenus", fit_menus);
+		prompts_from_start = read_bool(ini, L"Input", L"PromptsFromStart", prompts_from_start);
 		match_xinput_pads = read_bool(ini, L"Input", L"MatchXInputPads", match_xinput_pads);
 		all_switch_prompts = read_bool(ini, L"Input", L"AllSwitchPrompts", all_switch_prompts);
 		strip_source_art = read_bool(ini, L"Textures", L"StripSourceArt", strip_source_art);

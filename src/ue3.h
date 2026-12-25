@@ -210,6 +210,18 @@ namespace ue3
 		constexpr ptrdiff_t texture_ref_count = -12; // int32 before an FTexture2DRHI pointer
 	}
 
+	// An entry of the Windows client's list of game controllers.
+	namespace pad
+	{
+		constexpr size_t size = 972;
+		constexpr size_t connected = 672; // UBOOL
+	}
+
+	namespace engine
+	{
+		constexpr size_t game_players = 1756; // TArray<ULocalPlayer*>
+	}
+
 	// FD3D9DynamicRHI fields.
 	namespace rhi_device
 	{

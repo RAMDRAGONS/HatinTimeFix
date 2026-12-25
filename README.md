@@ -5,7 +5,7 @@ A mod for the 64-bit PC version of A Hat in Time that fixes technical problems i
 Fixes:
 - Slow startup and high memory use with large Steam Workshop collections
 - Cropped picture and oversized HUD on ultrawide screens
-- Xbox 360 button prompts on every XInput controller
+- Keyboard prompts for controllers until you press a key, and Xbox 360 button prompts on every XInput controller
 - Grass and distant stand-in pictures that ignore the draw distance setting
 - Uneven frame times caused by reflection probes in mod maps
 
@@ -96,6 +96,7 @@ On one test setup with about 840 installed mods, texture streaming and sounds on
 - On screens wider than 16:9, keeps the full height of the picture and widens the sides instead of cropping the top and bottom, in gameplay and cutscenes. Dialogue boxes, subtitles, the corner HUD and the homing attack and hookshot prompts keep their 16:9 size, and the act select screen, the inventory's item picker and the mod level menu line up again. Other menus and full-screen effects are not adjusted yet.
 
 **Controllers**
+- Button prompts match the controller from the start. The game showed keyboard prompts until you pressed a key and went back to the controller.
 - XInput controllers can use their own button prompts and binds instead of always the Xbox 360 ones. A file for the Switch 2 Pro Controller under Proton is included, with A to jump and confirm, B to interact and cancel, X to attack and Y to look up. Change its `[Binds]` section to rebind.
 - The Switch button prompts shown in the world cover every button the game has artwork for, whichever one Interact and Attack are on: red for Interact, blue for Attack.
 
@@ -131,6 +132,7 @@ Settings people most often change:
 | `[DepthOfField] Size` | `1` by default. Size of the blur compared to the game's, for Standard and Complex. Can be changed while the game runs. |
 | `[DrawDistance] Scale` | `1` by default. Multiplies the game's Draw Distance setting: `2` keeps things visible twice as far away. Costs processor time. Can be changed while the game runs. |
 | `[Ultrawide] WidenView` | On by default. Shows more at the sides on screens wider than 16:9 instead of cropping the top and bottom. |
+| `[Input] PromptsFromStart` | On by default. Shows controller prompts as soon as a controller is connected. |
 | `[Input] MatchXInputPads` | On by default. Lets XInput controllers use their own prompts and binds. |
 | `[ModList] SkipDisabledMods` | Off by default. When on, mods switched off in the mod menu are not loaded at all. Re-enabling one then needs a restart. |
 | `[Textures] StreamPoolSizeMB` | Video memory budget for texture streaming. `0` picks half of your GPU's memory, up to 8 GB. |

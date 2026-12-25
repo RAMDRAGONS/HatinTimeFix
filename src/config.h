@@ -77,6 +77,7 @@ namespace config
 	inline bool fit_dialogue = true;
 	inline bool fit_hud = true;
 	inline bool fit_menus = true;
+	inline bool prompts_from_start = true;
 	inline bool match_xinput_pads = true;
 	inline bool all_switch_prompts = true;
 	inline int capture_key = 0x91;
